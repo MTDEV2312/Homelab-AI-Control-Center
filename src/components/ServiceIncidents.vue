@@ -5,79 +5,84 @@
     </div>
 
     <!-- Create Incident Form -->
-    <div class="create-incident-section">
-      <h5>Report / Track New Incident</h5>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>Title</label>
-          <input
-            v-model="newTitle"
-            data-field="title"
-            placeholder="e.g. Memory spike, 502 errors"
-            class="input-field"
-          />
+    <details class="create-incident-section">
+      <summary class="create-incident-summary">Report / Track New Incident</summary>
+      <div class="create-incident-body">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Title</label>
+            <input
+              v-model="newTitle"
+              data-field="title"
+              placeholder="e.g. Memory spike, 502 errors"
+              class="input-field"
+            />
+          </div>
+          <div class="form-group">
+            <label>Severity</label>
+            <select v-model="newSeverity" data-field="severity" class="select-field">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </div>
         </div>
-        <div class="form-group">
-          <label>Severity</label>
-          <select v-model="newSeverity" data-field="severity" class="select-field">
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
-        </div>
-      </div>
 
-      <div class="form-group">
-        <label>Description</label>
-        <textarea
-          v-model="newDescription"
-          data-field="description"
-          placeholder="What symptoms or failures were observed?"
-          class="input-field textarea-field"
-        ></textarea>
-      </div>
-
-      <div class="form-grid">
         <div class="form-group">
-          <label>Hypotheses (comma separated)</label>
-          <input
-            v-model="newHypotheses"
-            data-field="hypotheses"
-            placeholder="e.g. Memory leak, DNS timeout"
-            class="input-field"
-          />
+          <label>Description</label>
+          <textarea
+            v-model="newDescription"
+            data-field="description"
+            placeholder="What symptoms or failures were observed?"
+            class="input-field textarea-field"
+          ></textarea>
         </div>
-        <div class="form-group">
-          <label>Evidence (comma separated)</label>
-          <input
-            v-model="newEvidence"
-            data-field="evidence"
-            placeholder="e.g. OOM killer in dmesg, 502 in proxy log"
-            class="input-field"
-          />
-        </div>
-      </div>
 
-      <button
-        type="button"
-        data-action="create-incident"
-        class="btn btn-primary"
-        :disabled="!newTitle.trim()"
-        @click="handleCreate"
-      >
-        Track Incident
-      </button>
-    </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Hypotheses (comma separated)</label>
+            <input
+              v-model="newHypotheses"
+              data-field="hypotheses"
+              placeholder="e.g. Memory leak, DNS timeout"
+              class="input-field"
+            />
+          </div>
+          <div class="form-group">
+            <label>Evidence (comma separated)</label>
+            <input
+              v-model="newEvidence"
+              data-field="evidence"
+              placeholder="e.g. OOM killer in dmesg, 502 in proxy log"
+              class="input-field"
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-action="create-incident"
+          class="btn btn-primary"
+          :disabled="!newTitle.trim()"
+          @click="handleCreate"
+        >
+          Track Incident
+        </button>
+      </div>
+    </details>
 
     <!-- Incidents List -->
     <div class="incidents-list">
-      <h5>Active & Historical Incidents</h5>
+      <div class="incidents-list-header">
+        <h5>Active & Historical Incidents</h5>
+        <span v-if="incidents.length > 0" class="incidents-count">{{ incidents.length }}</span>
+      </div>
       <div v-if="incidents.length === 0" class="empty-state">
         No incidents recorded for this service.
       </div>
       <div
-        v-for="inc in incidents"
+        v-for="inc in paginatedIncidents"
         :key="inc.id"
         :data-incident-id="inc.id"
         class="incident-card"
@@ -99,29 +104,37 @@
 
         <p v-if="inc.description" class="incident-desc">{{ inc.description }}</p>
 
-        <!-- Hypotheses Section -->
-        <div v-if="inc.hypotheses && inc.hypotheses.length > 0" class="incident-section incident-hypotheses">
-          <strong>Hypotheses:</strong>
-          <ul>
-            <li v-for="(h, idx) in inc.hypotheses" :key="idx">{{ h }}</li>
-          </ul>
-        </div>
+        <details
+          v-if="hasSecondaryDetails(inc)"
+          class="incident-details"
+          :open="inc.status !== 'resolved'"
+        >
+          <summary class="incident-details-summary">Details ({{ detailSummary(inc) }})</summary>
 
-        <!-- Evidence Section -->
-        <div v-if="inc.evidence && inc.evidence.length > 0" class="incident-section incident-evidence">
-          <strong>Evidence:</strong>
-          <ul>
-            <li v-for="(e, idx) in inc.evidence" :key="idx">{{ e }}</li>
-          </ul>
-        </div>
+          <!-- Hypotheses Section -->
+          <div v-if="inc.hypotheses && inc.hypotheses.length > 0" class="incident-section incident-hypotheses">
+            <strong>Hypotheses:</strong>
+            <ul>
+              <li v-for="(h, idx) in inc.hypotheses" :key="idx">{{ h }}</li>
+            </ul>
+          </div>
 
-        <!-- Actions Section -->
-        <div v-if="inc.actions && inc.actions.length > 0" class="incident-section incident-actions">
-          <strong>Actions Executed:</strong>
-          <ul>
-            <li v-for="(a, idx) in inc.actions" :key="idx">{{ a }}</li>
-          </ul>
-        </div>
+          <!-- Evidence Section -->
+          <div v-if="inc.evidence && inc.evidence.length > 0" class="incident-section incident-evidence">
+            <strong>Evidence:</strong>
+            <ul>
+              <li v-for="(e, idx) in inc.evidence" :key="idx">{{ e }}</li>
+            </ul>
+          </div>
+
+          <!-- Actions Section -->
+          <div v-if="inc.actions && inc.actions.length > 0" class="incident-section incident-actions">
+            <strong>Actions Executed:</strong>
+            <ul>
+              <li v-for="(a, idx) in inc.actions" :key="idx">{{ a }}</li>
+            </ul>
+          </div>
+        </details>
 
         <!-- Confirmed Cause Section (Strictly Separated from Hypotheses) -->
         <div v-if="inc.confirmedCause || inc.resolutionNotes" class="incident-section incident-confirmed-cause">
@@ -178,12 +191,21 @@
           </div>
         </div>
       </div>
+      <ListPagination
+        :current-page="safePage"
+        :total-pages="totalPages"
+        :total-items="sortedIncidents.length"
+        :page-size="PAGE_SIZE"
+        label="Incidents"
+        @update:page="(p) => (currentPage = p)"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
+import ListPagination from "./ListPagination.vue";
 import type {
   Incident,
   IncidentSeverity,
@@ -191,6 +213,8 @@ import type {
   CreateIncidentInput,
   UpdateIncidentInput,
 } from "../interfaces/incident.ts";
+
+const PAGE_SIZE = 5;
 
 const props = withDefaults(
   defineProps<{
@@ -207,6 +231,39 @@ const emit = defineEmits<{
   (e: "updateIncident", id: string, input: UpdateIncidentInput): void;
 }>();
 
+const currentPage = ref(1);
+
+watch(
+  () => props.serviceId,
+  () => {
+    currentPage.value = 1;
+  }
+);
+
+const sortedIncidents = computed(() => {
+  return props.incidents
+    .map((inc, idx) => ({ inc, idx, ts: Date.parse(inc.startedAt) }))
+    .sort((a, b) => {
+      const aResolved = a.inc.status === "resolved" ? 1 : 0;
+      const bResolved = b.inc.status === "resolved" ? 1 : 0;
+      if (aResolved !== bResolved) return aResolved - bResolved;
+      const timeDiff = (Number.isNaN(b.ts) ? 0 : b.ts) - (Number.isNaN(a.ts) ? 0 : a.ts);
+      return timeDiff !== 0 ? timeDiff : b.idx - a.idx;
+    })
+    .map((entry) => entry.inc);
+});
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(sortedIncidents.value.length / PAGE_SIZE))
+);
+
+const safePage = computed(() => Math.min(Math.max(1, currentPage.value), totalPages.value));
+
+const paginatedIncidents = computed(() => {
+  const start = (safePage.value - 1) * PAGE_SIZE;
+  return sortedIncidents.value.slice(start, start + PAGE_SIZE);
+});
+
 const newTitle = ref("");
 const newDescription = ref("");
 const newSeverity = ref<IncidentSeverity>("medium");
@@ -215,6 +272,28 @@ const newEvidence = ref("");
 
 const resolveCause = ref<Record<string, string>>({});
 const resolveNotes = ref<Record<string, string>>({});
+
+function hasSecondaryDetails(inc: Incident): boolean {
+  return Boolean(
+    (inc.hypotheses && inc.hypotheses.length > 0) ||
+      (inc.evidence && inc.evidence.length > 0) ||
+      (inc.actions && inc.actions.length > 0)
+  );
+}
+
+function detailSummary(inc: Incident): string {
+  const parts: string[] = [];
+  if (inc.hypotheses?.length) {
+    parts.push(`${inc.hypotheses.length} ${inc.hypotheses.length === 1 ? "hypothesis" : "hypotheses"}`);
+  }
+  if (inc.evidence?.length) {
+    parts.push(`${inc.evidence.length} evidence`);
+  }
+  if (inc.actions?.length) {
+    parts.push(`${inc.actions.length} ${inc.actions.length === 1 ? "action" : "actions"}`);
+  }
+  return parts.join(", ");
+}
 
 function handleCreate() {
   if (!newTitle.value.trim()) return;
@@ -289,14 +368,42 @@ function formatTime(isoStr?: string): string {
   background: #23272e;
   border: 1px solid #374151;
   border-radius: 6px;
-  padding: 1rem;
-  margin-bottom: 1.5rem;
+  padding: 0.65rem 0.85rem;
+  margin-bottom: 1rem;
 }
 
-.create-incident-section h5,
-.incidents-list h5 {
-  margin: 0 0 0.75rem 0;
+.create-incident-summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
   color: #e5e7eb;
+}
+
+.create-incident-summary:focus-visible,
+.incident-details-summary:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.create-incident-body {
+  margin-top: 0.75rem;
+}
+
+.incidents-list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.incidents-list h5 {
+  margin: 0;
+  color: #e5e7eb;
+}
+
+.incidents-count {
+  font-size: 0.72rem;
+  color: #9ca3af;
 }
 
 .form-grid {
@@ -377,7 +484,7 @@ function formatTime(isoStr?: string): string {
 .incidents-list {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.6rem;
 }
 
 .empty-state {
@@ -389,7 +496,18 @@ function formatTime(isoStr?: string): string {
   background: #20242c;
   border: 1px solid #374151;
   border-radius: 6px;
-  padding: 1rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.incident-details {
+  margin-top: 0.45rem;
+}
+
+.incident-details-summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: #93c5fd;
+  padding: 0.15rem 0;
 }
 
 .incident-card.open {

@@ -66,25 +66,63 @@
 
     <!-- Audit Trail -->
     <div class="audit-trail">
-      <h5>Audit Trail</h5>
+      <div class="audit-header">
+        <h5>Audit Trail</h5>
+        <span v-if="auditLog.length > 0" class="audit-count">{{ auditCountSummary }}</span>
+      </div>
       <div v-if="auditLog.length === 0" class="audit-empty">
         No operations recorded yet.
       </div>
-      <ul v-else class="audit-list">
-        <li v-for="entry in auditLog" :key="entry.id" class="audit-item">
-          <span class="audit-time">{{ formatTime(entry.timestamp) }}</span>
-          <span class="audit-actor">{{ entry.actor }}</span>
-          <span class="audit-action">{{ entry.action }}</span>
-          <span class="risk-badge" :class="entry.riskLevel.toLowerCase()">{{ entry.riskLevel }}</span>
-          <span class="audit-outcome" :class="entry.outcome">{{ entry.outcome }}</span>
-        </li>
-      </ul>
+      <template v-else>
+        <ul class="audit-list">
+          <li v-for="group in paginatedAuditEntries" :key="group.key" class="audit-item">
+            <time class="audit-time" :datetime="group.entry.timestamp">
+              {{ formatTime(group.entry.timestamp) }}
+            </time>
+            <span class="audit-actor">{{ group.entry.actor }}</span>
+            <span class="audit-action">{{ group.entry.action }}</span>
+            <span class="risk-badge" :class="group.entry.riskLevel.toLowerCase()">
+              {{ group.entry.riskLevel }}
+            </span>
+            <span class="audit-outcome" :class="group.entry.outcome">{{ group.entry.outcome }}</span>
+            <span
+              v-if="group.count > 1"
+              class="audit-repeat-badge"
+              :title="`Repeated ${group.count} times`"
+            >
+              ×{{ group.count }}
+            </span>
+            <span v-if="group.entry.details" class="audit-details" :title="group.entry.details">
+              {{ group.entry.details }}
+            </span>
+          </li>
+        </ul>
+        <ListPagination
+          :current-page="safePage"
+          :total-pages="totalPages"
+          :total-items="groupedAuditEntries.length"
+          :page-size="PAGE_SIZE"
+          label="Audit trail"
+          @update:page="(p) => (currentPage = p)"
+        />
+      </template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import ListPagination from "./ListPagination.vue";
 import type { OperationAction, PendingOperation, AuditEntry } from "../interfaces/operation.ts";
+
+interface GroupedAuditEntry {
+  key: string;
+  entry: AuditEntry;
+  count: number;
+  firstTimestamp: string;
+}
+
+const PAGE_SIZE = 5;
 
 const props = withDefaults(
   defineProps<{
@@ -114,17 +152,74 @@ const emit = defineEmits<{
   (e: "cancelOperation"): void;
 }>();
 
+const currentPage = ref(1);
+
+watch(
+  () => props.serviceId,
+  () => {
+    currentPage.value = 1;
+  }
+);
+
+const groupedAuditEntries = computed<GroupedAuditEntry[]>(() => {
+  const ordered = props.auditLog
+    .map((entry, idx) => ({ entry, idx, ts: Date.parse(entry.timestamp) }))
+    .sort((a, b) => {
+      const timeDiff = (Number.isNaN(b.ts) ? 0 : b.ts) - (Number.isNaN(a.ts) ? 0 : a.ts);
+      return timeDiff !== 0 ? timeDiff : b.idx - a.idx;
+    });
+
+  const groups: GroupedAuditEntry[] = [];
+  for (const { entry } of ordered) {
+    const prev = groups[groups.length - 1];
+    if (
+      prev &&
+      prev.entry.action === entry.action &&
+      prev.entry.outcome === entry.outcome &&
+      prev.entry.riskLevel === entry.riskLevel &&
+      prev.entry.actor === entry.actor &&
+      (prev.entry.details ?? "") === (entry.details ?? "")
+    ) {
+      prev.count += 1;
+      prev.firstTimestamp = entry.timestamp;
+    } else {
+      groups.push({
+        key: entry.id,
+        entry,
+        count: 1,
+        firstTimestamp: entry.timestamp,
+      });
+    }
+  }
+  return groups;
+});
+
+const auditCountSummary = computed(() => {
+  const total = props.auditLog.length;
+  const grouped = groupedAuditEntries.value.length;
+  return grouped < total ? `${total} events · ${grouped} grouped` : `${total} events`;
+});
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(groupedAuditEntries.value.length / PAGE_SIZE))
+);
+
+const safePage = computed(() => Math.min(Math.max(1, currentPage.value), totalPages.value));
+
+const paginatedAuditEntries = computed(() => {
+  const start = (safePage.value - 1) * PAGE_SIZE;
+  return groupedAuditEntries.value.slice(start, start + PAGE_SIZE);
+});
+
 function isActionAllowed(action: OperationAction): boolean {
   return props.allowedActions.includes(action);
 }
 
 function formatTime(isoStr: string): string {
-  try {
-    const d = new Date(isoStr);
-    return d.toLocaleTimeString();
-  } catch {
-    return isoStr;
-  }
+  if (!isoStr) return "";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return isoStr;
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 </script>
 
@@ -228,6 +323,22 @@ function formatTime(isoStr: string): string {
   margin-top: 1rem;
 }
 
+.audit-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.audit-header h5 {
+  margin: 0;
+}
+
+.audit-count {
+  font-size: 0.72rem;
+  color: #9ca3af;
+}
+
 .audit-list {
   list-style: none;
   padding: 0;
@@ -237,10 +348,34 @@ function formatTime(isoStr: string): string {
 .audit-item {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.35rem 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.25rem 0.4rem;
   border-bottom: 1px solid #282c34;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
+}
+
+.audit-item .risk-badge {
+  font-size: 0.68rem;
+  padding: 0.1rem 0.35rem;
+}
+
+.audit-repeat-badge {
+  padding: 0.08rem 0.35rem;
+  border-radius: 9999px;
+  background: #1e293b;
+  color: #93c5fd;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.audit-details {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9ca3af;
+  font-size: 0.72rem;
 }
 
 .audit-time {

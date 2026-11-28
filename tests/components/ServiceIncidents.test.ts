@@ -102,4 +102,51 @@ describe("ServiceIncidents component", () => {
       confirmedCause: "Transcoder memory exhaustion",
     });
   });
+
+  it("paginates incidents at max 5 cards per page (active first) and collapses resolved secondary details", async () => {
+    const baseTime = Date.parse("2026-11-28T12:00:00.000Z");
+    const manyIncidents: Incident[] = Array.from({ length: 7 }, (_, i) => {
+      const idx = i + 1;
+      const isResolved = idx <= 5;
+      return {
+        id: `inc-${idx}`,
+        serviceId: "srv-1",
+        title: `Incident #${idx}`,
+        severity: "medium",
+        status: isResolved ? "resolved" : "open",
+        startedAt: new Date(baseTime + idx * 60_000).toISOString(),
+        resolvedAt: isResolved ? new Date(baseTime + idx * 60_000 + 30_000).toISOString() : undefined,
+        hypotheses: [`Hypothesis ${idx}`],
+        evidence: [`Evidence ${idx}`],
+        actions: [],
+        confirmedCause: isResolved ? `Cause ${idx}` : undefined,
+      };
+    });
+
+    const wrapper = mount(ServiceIncidents, {
+      props: {
+        serviceId: "srv-1",
+        incidents: manyIncidents,
+      },
+    });
+
+    // Page 1 shows max 5 cards; active (open) incidents appear before resolved ones
+    const cardsPage1 = wrapper.findAll(".incident-card");
+    expect(cardsPage1).toHaveLength(5);
+    expect(cardsPage1[0].attributes("data-incident-id")).toBe("inc-7");
+    expect(cardsPage1[1].attributes("data-incident-id")).toBe("inc-6");
+
+    // Active incident details start open; resolved incident details start collapsed
+    expect(cardsPage1[0].find("details.incident-details").attributes("open")).toBeDefined();
+    expect(cardsPage1[2].find("details.incident-details").attributes("open")).toBeUndefined();
+
+    expect(wrapper.find(".pagination-summary").text()).toBe("1–5 of 7");
+
+    await wrapper.find('button[data-action="next-page"]').trigger("click");
+    expect(wrapper.findAll(".incident-card")).toHaveLength(2);
+    expect(wrapper.find(".pagination-summary").text()).toBe("6–7 of 7");
+
+    await wrapper.find('button[data-action="prev-page"]').trigger("click");
+    expect(wrapper.findAll(".incident-card")).toHaveLength(5);
+  });
 });
