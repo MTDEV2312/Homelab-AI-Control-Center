@@ -16,6 +16,7 @@ interface RawN8nWorkflow {
   id: string | number;
   name: string;
   active?: boolean;
+  isArchived?: boolean;
   updatedAt?: string;
 }
 
@@ -68,12 +69,14 @@ export class N8nAdapter implements N8nClient {
   async getWorkflows(): Promise<N8nWorkflow[]> {
     const body = await this.fetchJson<{ data?: RawN8nWorkflow[] }>("/api/v1/workflows");
 
-    return (body.data ?? []).map((wf) => ({
-      id: String(wf.id),
-      name: wf.name,
-      active: Boolean(wf.active),
-      ...(wf.updatedAt ? { updatedAt: wf.updatedAt } : {}),
-    }));
+    return (body.data ?? [])
+      .filter((wf) => !wf.isArchived)
+      .map((wf) => ({
+        id: String(wf.id),
+        name: wf.name,
+        active: Boolean(wf.active),
+        ...(wf.updatedAt ? { updatedAt: wf.updatedAt } : {}),
+      }));
   }
 
   async getExecutions(options?: N8nFailedExecutionFilter): Promise<N8nExecution[]> {

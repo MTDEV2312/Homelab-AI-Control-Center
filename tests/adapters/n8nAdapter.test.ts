@@ -551,4 +551,51 @@ describe("N8nAdapter", () => {
       () => new N8nAdapter({ baseUrl: "http://localhost:5678", apiKey: "   " })
     ).toThrow("N8nAdapter requires both baseUrl and apiKey");
   });
+
+  it("excludes archived workflows returned by n8n REST API", async () => {
+    const baseUrl = await startMockN8nServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname === "/api/v1/workflows") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: [
+              { id: "wf-1", name: "Financial AI", active: true, isArchived: false },
+              { id: "wf-2", name: "My workflow", active: false, isArchived: true },
+              { id: "wf-3", name: "Financial AI", active: false, isArchived: true },
+            ],
+          })
+        );
+        return;
+      }
+
+      if (url.pathname === "/api/v1/executions") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [] }));
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    const app = buildApp({
+      n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/n8n/workflows",
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        integrationStatus: "available",
+        summary: { total: 1, active: 1, failedExecutions: 0 },
+        workflows: [{ id: "wf-1", name: "Financial AI", active: true }],
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });
