@@ -1,4 +1,5 @@
 import type { ServiceManager } from "./serviceManager.ts";
+import type { EventBus } from "./eventBus.ts";
 import type { ControlCenterRepository } from "../interfaces/repository.ts";
 import type {
   UptimeKumaClient,
@@ -10,6 +11,7 @@ export class UptimeKumaService {
   private client?: UptimeKumaClient;
   private serviceManager?: ServiceManager;
   private repository?: ControlCenterRepository;
+  private eventBus?: EventBus;
   private links: Map<string, string> = new Map();
 
   constructor(
@@ -17,11 +19,13 @@ export class UptimeKumaService {
       client?: UptimeKumaClient;
       serviceManager?: ServiceManager;
       repository?: ControlCenterRepository;
+      eventBus?: EventBus;
     } = {}
   ) {
     this.client = options.client;
     this.serviceManager = options.serviceManager;
     this.repository = options.repository;
+    this.eventBus = options.eventBus;
   }
 
   private getLinksMap(): Map<string, string> {
@@ -84,6 +88,11 @@ export class UptimeKumaService {
       }
       this.links.set(monitorId, serviceId);
     }
+
+    this.eventBus?.publish("monitor.linked", {
+      monitorId,
+      serviceId,
+    });
 
     return {
       ...target,

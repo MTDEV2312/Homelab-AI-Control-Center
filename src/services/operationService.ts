@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { ServiceManager } from "./serviceManager.ts";
+import type { EventBus } from "./eventBus.ts";
 import type { ControlCenterRepository } from "../interfaces/repository.ts";
 import type {
   PendingOperation,
@@ -13,10 +14,16 @@ export class OperationService {
   private pendingOperations: Map<string, PendingOperation> = new Map();
   private auditEntries: AuditEntry[] = [];
   private repository?: ControlCenterRepository;
+  private eventBus?: EventBus;
 
-  constructor(serviceManager: ServiceManager, repository?: ControlCenterRepository) {
+  constructor(
+    serviceManager: ServiceManager,
+    repository?: ControlCenterRepository,
+    eventBus?: EventBus
+  ) {
     this.serviceManager = serviceManager;
     this.repository = repository;
+    this.eventBus = eventBus;
   }
 
   private appendAudit(entry: AuditEntry): void {
@@ -25,6 +32,14 @@ export class OperationService {
     } else {
       this.auditEntries.push(entry);
     }
+    this.eventBus?.publish("audit.recorded", {
+      auditId: entry.id,
+      serviceId: entry.serviceId,
+      action: entry.action,
+      actor: entry.actor,
+      riskLevel: entry.riskLevel,
+      outcome: entry.outcome,
+    });
   }
 
   async requestOperation(data: {
@@ -82,6 +97,13 @@ export class OperationService {
     };
 
     this.pendingOperations.set(id, pending);
+    this.eventBus?.publish("operation.requested", {
+      operationId: pending.id,
+      serviceId: pending.serviceId,
+      action: pending.action,
+      riskLevel: pending.riskLevel,
+      actor: pending.actor,
+    });
     return { operation: pending };
   }
 
@@ -139,6 +161,13 @@ export class OperationService {
       timestamp: new Date().toISOString(),
     };
     this.appendAudit(auditEntry);
+    this.eventBus?.publish("operation.confirmed", {
+      operationId: op.id,
+      serviceId: op.serviceId,
+      action: op.action,
+      actor,
+      outcome: "success",
+    });
 
     return {
       status: "executed",

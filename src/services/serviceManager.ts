@@ -14,6 +14,7 @@ import type { OperationAction } from "../interfaces/operation.ts";
 import type { UptimeKumaMonitor } from "../interfaces/uptimeKuma.ts";
 import type { UptimeKumaService } from "./uptimeKumaService.ts";
 import type { N8nService } from "./n8nService.ts";
+import type { EventBus } from "./eventBus.ts";
 import type { ControlCenterRepository } from "../interfaces/repository.ts";
 
 export interface ServicesListResult {
@@ -58,16 +59,19 @@ export class ServiceManager {
   private uptimeKumaService?: UptimeKumaService;
   private n8nService?: N8nService;
   private repository?: ControlCenterRepository;
+  private eventBus?: EventBus;
 
   constructor(
     options: {
       dockerClient?: DockerClient;
       initialServices?: Service[];
       repository?: ControlCenterRepository;
+      eventBus?: EventBus;
     } = {}
   ) {
     this.dockerClient = options.dockerClient;
     this.repository = options.repository;
+    this.eventBus = options.eventBus;
     if (options.initialServices) {
       if (this.repository) {
         for (const srv of options.initialServices) {
@@ -123,6 +127,11 @@ export class ServiceManager {
     } else {
       this.services.push(newService);
     }
+    this.eventBus?.publish("service.registered", {
+      serviceId: newService.id,
+      name: newService.name,
+      integration: newService.integration,
+    });
     return newService;
   }
 
@@ -283,6 +292,13 @@ export class ServiceManager {
       history.push(check);
       this.healthChecks.set(service.id, history);
     }
+
+    this.eventBus?.publish("health.checked", {
+      serviceId: service.id,
+      status: check.status,
+      latencyMs: check.latencyMs,
+      checkedAt: check.checkedAt,
+    });
 
     return check;
   }

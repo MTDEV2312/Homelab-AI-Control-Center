@@ -7,6 +7,8 @@ import { registerIncidentsRoutes } from "./routes/incidents.ts";
 import { registerUptimeKumaRoutes } from "./routes/uptimeKuma.ts";
 import { registerN8nRoutes } from "./routes/n8n.ts";
 import { registerMcpRoutes } from "./routes/mcp.ts";
+import { registerEventsRoutes } from "./routes/events.ts";
+import { EventBus } from "./services/eventBus.ts";
 import { ServiceManager } from "./services/serviceManager.ts";
 import { ToolService } from "./services/toolService.ts";
 import { AssistantService } from "./services/assistantService.ts";
@@ -27,6 +29,10 @@ import type {
   ContainerMetrics,
 } from "./interfaces/service.ts";
 
+export {
+  EventBus,
+};
+
 export type {
   DockerClient,
   Service,
@@ -42,6 +48,8 @@ export type {
 export interface AppOptions {
   dockerClient?: DockerClient;
   repository?: ControlCenterRepository;
+  eventBus?: EventBus;
+  sseHeartbeatMs?: number;
   serviceManager?: ServiceManager;
   toolService?: ToolService;
   assistantService?: AssistantService;
@@ -57,24 +65,29 @@ export interface AppOptions {
 
 export function buildApp(options: AppOptions = {}) {
   const app = Fastify();
+  const eventBus = options.eventBus ?? new EventBus();
   const serviceManager =
     options.serviceManager ??
     new ServiceManager({
       dockerClient: options.dockerClient,
       repository: options.repository,
+      eventBus,
     });
   const toolService =
     options.toolService ?? new ToolService(serviceManager);
   const operationService =
-    options.operationService ?? new OperationService(serviceManager, options.repository);
+    options.operationService ??
+    new OperationService(serviceManager, options.repository, eventBus);
   const incidentService =
-    options.incidentService ?? new IncidentService(serviceManager, options.repository);
+    options.incidentService ??
+    new IncidentService(serviceManager, options.repository, eventBus);
   const uptimeKumaService =
     options.uptimeKumaService ??
     new UptimeKumaService({
       client: options.uptimeKumaClient,
       serviceManager,
       repository: options.repository,
+      eventBus,
     });
   serviceManager.setUptimeKumaService(uptimeKumaService);
   const n8nService =
@@ -99,6 +112,10 @@ export function buildApp(options: AppOptions = {}) {
   registerUptimeKumaRoutes(app, { uptimeKumaService });
   registerN8nRoutes(app, { n8nService });
   registerMcpRoutes(app, { mcpService });
+  registerEventsRoutes(app, {
+    eventBus,
+    heartbeatMs: options.sseHeartbeatMs,
+  });
 
   return app;
 }

@@ -1,16 +1,23 @@
 import crypto from "node:crypto";
 import type { ServiceManager } from "./serviceManager.ts";
 import type { Incident, CreateIncidentInput, UpdateIncidentInput, IncidentStatus } from "../interfaces/incident.ts";
+import type { EventBus } from "./eventBus.ts";
 import type { ControlCenterRepository } from "../interfaces/repository.ts";
 
 export class IncidentService {
   private serviceManager: ServiceManager;
   private incidents: Incident[] = [];
   private repository?: ControlCenterRepository;
+  private eventBus?: EventBus;
 
-  constructor(serviceManager: ServiceManager, repository?: ControlCenterRepository) {
+  constructor(
+    serviceManager: ServiceManager,
+    repository?: ControlCenterRepository,
+    eventBus?: EventBus
+  ) {
     this.serviceManager = serviceManager;
     this.repository = repository;
+    this.eventBus = eventBus;
   }
 
   async create(input: CreateIncidentInput): Promise<Incident | null> {
@@ -37,6 +44,13 @@ export class IncidentService {
     } else {
       this.incidents.push(incident);
     }
+    this.eventBus?.publish("incident.created", {
+      incidentId: incident.id,
+      serviceId: incident.serviceId,
+      title: incident.title,
+      severity: incident.severity,
+      status: incident.status,
+    });
     return incident;
   }
 
@@ -101,6 +115,12 @@ export class IncidentService {
     if (this.repository) {
       this.repository.updateIncident(incident);
     }
+
+    this.eventBus?.publish("incident.updated", {
+      incidentId: incident.id,
+      serviceId: incident.serviceId,
+      status: incident.status,
+    });
 
     return incident;
   }
