@@ -1,5 +1,8 @@
+import crypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect, afterEach } from "vitest";
 import { DockerEngineAdapter } from "../../src/adapters/dockerEngineAdapter.ts";
 import { createAdaptersFromEnv } from "../../src/config/env.ts";
@@ -254,5 +257,34 @@ describe("DockerEngineAdapter", () => {
 
     const withSocket = createAdaptersFromEnv({ DOCKER_SOCKET_PATH: "/var/run/docker.sock" });
     expect(withSocket.dockerClient).toBeInstanceOf(DockerEngineAdapter);
+  });
+
+  it("routes npipe:// DOCKER_HOST values through socketPath transport", async () => {
+    const pipePath =
+      process.platform === "win32"
+        ? `//./pipe/homelab-docker-test-${crypto.randomUUID()}`
+        : path.join(os.tmpdir(), `homelab-docker-test-${crypto.randomUUID()}.sock`);
+
+    const pipeServer = http.createServer((req, res) => {
+      if (req.url === "/containers/pipe-ctr/json") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ State: { Running: true, Status: "running" } }));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      pipeServer.once("error", reject);
+      pipeServer.listen(pipePath, () => resolve());
+    });
+
+    try {
+      const adapters = createAdaptersFromEnv({ DOCKER_HOST: `npipe://${pipePath}` });
+      const status = await adapters.dockerClient!.getContainerStatus("pipe-ctr");
+      expect(status).toBe("running");
+    } finally {
+      await new Promise<void>((resolve) => pipeServer.close(() => resolve()));
+    }
   });
 });

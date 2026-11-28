@@ -108,9 +108,11 @@ export class DockerEngineAdapter implements DockerClient {
       this.socketPath = options.socketPath;
     } else if (options.baseUrl) {
       const trimmed = options.baseUrl.trim();
-      if (trimmed.startsWith("unix://")) {
+      if (/^unix:\/\//i.test(trimmed)) {
         this.socketPath = trimmed.slice("unix://".length);
-      } else if (trimmed.startsWith("tcp://")) {
+      } else if (/^npipe:\/\//i.test(trimmed)) {
+        this.socketPath = trimmed.slice("npipe://".length);
+      } else if (/^tcp:\/\//i.test(trimmed)) {
         this.baseUrl = `http://${trimmed.slice("tcp://".length).replace(/\/+$/, "")}`;
       } else {
         this.baseUrl = trimmed.replace(/\/+$/, "");
