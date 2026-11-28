@@ -22,7 +22,7 @@ export class OpenAiLlmAdapter implements LlmProvider {
       ? `${cleanBase}/chat/completions`
       : `${cleanBase}/v1/chat/completions`;
     this.model = options.model.trim();
-    this.apiKey = options.apiKey?.trim();
+    this.apiKey = options.apiKey?.trim() || undefined;
   }
 
   async chat(input: LlmChatInput): Promise<LlmChatOutput> {
@@ -30,7 +30,7 @@ export class OpenAiLlmAdapter implements LlmProvider {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
+        ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
       },
       body: JSON.stringify({
         model: this.model,

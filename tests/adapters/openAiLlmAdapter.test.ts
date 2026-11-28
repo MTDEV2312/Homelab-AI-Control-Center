@@ -96,4 +96,67 @@ describe("OpenAiLlmAdapter", () => {
       await app.close();
     }
   });
+
+  it("omits Authorization header when apiKey is not provided", async () => {
+    let hasAuthHeader = true;
+
+    const baseUrl = await startMockLlmServer((req, _rawBody, res) => {
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        hasAuthHeader = "authorization" in req.headers;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify({
+                    diagnosis: {
+                      facts: ["Ollama responded locally"],
+                      hypotheses: [],
+                      evidence: [],
+                      recommendations: [],
+                    },
+                  }),
+                },
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    const app = buildApp({
+      llmProvider: new OpenAiLlmAdapter({
+        baseUrl: `${baseUrl}/v1`,
+        model: "qwen2.5",
+      }),
+    });
+
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Check status" },
+      });
+
+      expect(hasAuthHeader).toBe(false);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        query: "Check status",
+        toolTraces: [],
+        diagnosis: {
+          facts: ["Ollama responded locally"],
+          hypotheses: [],
+          evidence: [],
+          recommendations: [],
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });
