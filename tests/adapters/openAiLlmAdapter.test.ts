@@ -340,4 +340,98 @@ describe("OpenAiLlmAdapter", () => {
       await app.close();
     }
   });
+
+  it("returns a pending recovery operation from proposedAction while ignoring unsupported action values", async () => {
+    const executedActions: string[] = [];
+    let callCount = 0;
+    let serviceId = "";
+
+    const baseUrl = await startMockLlmServer((req, _rawBody, res) => {
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        callCount += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        const content =
+          callCount === 1
+            ? {
+                diagnosis: {
+                  facts: ["Container unhealthy"],
+                  hypotheses: ["Stuck worker"],
+                  evidence: ["Health check failed"],
+                  recommendations: ["Restart service"],
+                },
+                proposedAction: { action: "restart", serviceId },
+              }
+            : {
+                diagnosis: {
+                  facts: ["disk clean"],
+                  hypotheses: [],
+                  evidence: [],
+                  recommendations: [],
+                },
+                proposedAction: { action: "delete_everything", serviceId },
+              };
+
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: JSON.stringify(content) } }],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    const app = buildApp({
+      dockerClient: {
+        async getContainerStatus() {
+          return "unhealthy";
+        },
+        async executeContainerAction(_containerId, action) {
+          executedActions.push(action);
+        },
+      },
+      llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
+    });
+
+    try {
+      const createRes = await app.inject({
+        method: "POST",
+        url: "/api/services",
+        payload: { name: "sonarr", externalId: "sonarr-ctr", integration: "docker" },
+      });
+      serviceId = createRes.json().id;
+
+      const validRes = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Fix sonarr", serviceId },
+      });
+      expect(validRes.statusCode).toBe(200);
+      const validBody = validRes.json();
+      expect(validBody.proposedOperation).toMatchObject({
+        serviceId,
+        action: "restart",
+        riskLevel: "L2",
+        status: "pending",
+        actor: "assistant",
+      });
+      expect(typeof validBody.proposedOperation.confirmationToken).toBe("string");
+      expect(validBody.proposedOperation.confirmationToken.length).toBeGreaterThan(0);
+      expect(executedActions).toEqual([]);
+
+      const invalidActionRes = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Check disk", serviceId },
+      });
+      expect(invalidActionRes.statusCode).toBe(200);
+      const invalidBody = invalidActionRes.json();
+      expect(invalidBody.proposedOperation).toBeUndefined();
+      expect(invalidBody.proposalRejectionReason).toBeUndefined();
+      expect(invalidBody.diagnosis.facts).toEqual(["disk clean"]);
+    } finally {
+      await app.close();
+    }
+  });
 });

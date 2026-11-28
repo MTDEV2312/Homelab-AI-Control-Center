@@ -1,4 +1,5 @@
 import type { LlmChatInput, LlmChatOutput, LlmProvider } from "../interfaces/assistant.ts";
+import type { OperationAction } from "../interfaces/operation.ts";
 
 export interface OpenAiLlmAdapterOptions {
   baseUrl: string;
@@ -7,11 +8,13 @@ export interface OpenAiLlmAdapterOptions {
   timeoutMs?: number;
 }
 
+const ALLOWED_ACTIONS = new Set<OperationAction>(["start", "stop", "restart"]);
+
 const SYSTEM_PROMPT = [
   "You are a homelab diagnostics assistant.",
   "Respond with strict JSON only, containing either:",
   '1) {"toolCall":{"tool":string,"parameters":object}} to run a read-only tool from availableTools, or',
-  '2) {"diagnosis":{"facts":string[],"hypotheses":string[],"evidence":string[],"recommendations":string[]}}.',
+  '2) {"diagnosis":{"facts":string[],"hypotheses":string[],"evidence":string[],"recommendations":string[]},"proposedAction"?:{"action":"start"|"stop"|"restart","serviceId"?:string}}.',
 ].join(" ");
 
 /** OpenAI-compatible /v1/chat/completions LLM provider adapter. */
@@ -63,10 +66,21 @@ export class OpenAiLlmAdapter implements LlmProvider {
       parsed.toolCall && typeof parsed.toolCall.tool === "string"
         ? { tool: parsed.toolCall.tool, parameters: parsed.toolCall.parameters ?? {} }
         : undefined;
+    const rawAction = parsed.proposedAction?.action;
+    const proposedAction =
+      rawAction && ALLOWED_ACTIONS.has(rawAction)
+        ? {
+            action: rawAction,
+            ...(typeof parsed.proposedAction?.serviceId === "string"
+              ? { serviceId: parsed.proposedAction.serviceId }
+              : {}),
+          }
+        : undefined;
 
     return {
       ...(toolCall ? { toolCall } : {}),
       ...(parsed.diagnosis ? { diagnosis: parsed.diagnosis } : {}),
+      ...(proposedAction ? { proposedAction } : {}),
     };
   }
 }
