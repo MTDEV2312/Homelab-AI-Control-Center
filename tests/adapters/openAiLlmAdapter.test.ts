@@ -10,6 +10,7 @@ describe("OpenAiLlmAdapter", () => {
 
   afterEach(async () => {
     if (activeServer) {
+      activeServer.closeAllConnections?.();
       await new Promise<void>((resolve) => activeServer!.close(() => resolve()));
       activeServer = null;
     }
@@ -525,5 +526,132 @@ describe("OpenAiLlmAdapter", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("returns 503 with provider error when LLM returns non-2xx HTTP status", async () => {
+    const baseUrl = await startMockLlmServer((_req, _rawBody, res) => {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "model overloaded" } }));
+    });
+
+    const app = buildApp({
+      llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
+    });
+
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Why is jellyfin slow?" },
+      });
+
+      expect(response.statusCode).toBe(503);
+      expect(response.json().error).toMatch(/LLM provider.*503/i);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("aborts slow LLM request on timeout and returns 503 provider timeout error", async () => {
+    const baseUrl = await startMockLlmServer((req, _rawBody, res) => {
+      const timer = setTimeout(() => {
+        if (res.writableEnded) return;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify({
+                    diagnosis: {
+                      facts: ["Too late"],
+                      hypotheses: [],
+                      evidence: [],
+                      recommendations: [],
+                    },
+                  }),
+                },
+              },
+            ],
+          })
+        );
+      }, 400);
+
+      res.on("close", () => clearTimeout(timer));
+    });
+
+    const app = buildApp({
+      llmProvider: new OpenAiLlmAdapter({
+        baseUrl,
+        model: "llama3.2",
+        timeoutMs: 50,
+      }),
+    });
+
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Are services healthy?" },
+      });
+
+      expect(response.statusCode).toBe(503);
+      expect(response.json().error).toMatch(/LLM provider.*timed out/i);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("returns 503 provider error when model returns empty or non-JSON content", async () => {
+    let callCount = 0;
+
+    const baseUrl = await startMockLlmServer((_req, _rawBody, res) => {
+      callCount += 1;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (callCount === 1) {
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: "Sorry, I cannot respond in JSON." } }],
+          })
+        );
+        return;
+      }
+
+      res.end(JSON.stringify({ choices: [] }));
+    });
+
+    const app = buildApp({
+      llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
+    });
+
+    try {
+      const nonJsonRes = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Diagnose host" },
+      });
+      expect(nonJsonRes.statusCode).toBe(503);
+      expect(nonJsonRes.json().error).toMatch(/LLM provider.*invalid JSON/i);
+
+      const emptyRes = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Diagnose host" },
+      });
+      expect(emptyRes.statusCode).toBe(503);
+      expect(emptyRes.json().error).toMatch(/LLM provider.*empty/i);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("throws when baseUrl or model is missing", () => {
+    expect(() => new OpenAiLlmAdapter({ baseUrl: "   ", model: "llama3.2" })).toThrow(
+      "OpenAiLlmAdapter requires both baseUrl and model"
+    );
+    expect(
+      () => new OpenAiLlmAdapter({ baseUrl: "http://localhost:11434/v1", model: "   " })
+    ).toThrow("OpenAiLlmAdapter requires both baseUrl and model");
   });
 });
