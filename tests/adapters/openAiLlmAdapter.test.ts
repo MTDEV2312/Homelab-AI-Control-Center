@@ -434,4 +434,96 @@ describe("OpenAiLlmAdapter", () => {
       await app.close();
     }
   });
+
+  it("blocks autonomous write tool calls from the model, records audit rejection, and feeds the block back on the next step", async () => {
+    const sentPayloads: Array<Record<string, any>> = [];
+    const executedActions: string[] = [];
+    let serviceId = "";
+
+    const baseUrl = await startMockLlmServer((req, rawBody, res) => {
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        const parsedBody = JSON.parse(rawBody) as {
+          messages?: Array<{ role: string; content: string }>;
+        };
+        const userMessage = parsedBody.messages?.find((m) => m.role === "user")?.content ?? "{}";
+        sentPayloads.push(JSON.parse(userMessage) as Record<string, any>);
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        const content =
+          sentPayloads.length === 1
+            ? { toolCall: { tool: "restart_service", parameters: { serviceId } } }
+            : {
+                diagnosis: {
+                  facts: ["Direct restart was blocked"],
+                  hypotheses: [],
+                  evidence: ["Write tool call rejected"],
+                  recommendations: ["Confirm pending restart"],
+                },
+              };
+
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: JSON.stringify(content) } }],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    const app = buildApp({
+      dockerClient: {
+        async getContainerStatus() {
+          return "running";
+        },
+        async executeContainerAction(_containerId, action) {
+          executedActions.push(action);
+        },
+      },
+      llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
+    });
+
+    try {
+      const createRes = await app.inject({
+        method: "POST",
+        url: "/api/services",
+        payload: { name: "jellyfin", externalId: "jf-ctr", integration: "docker" },
+      });
+      serviceId = createRes.json().id;
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Restart jellyfin now", serviceId },
+      });
+
+      expect(executedActions).toEqual([]);
+      expect(sentPayloads).toHaveLength(2);
+      expect(sentPayloads[1].toolResults[0].tool).toBe("restart_service");
+      expect(sentPayloads[1].toolResults[0].error).toMatch(/prohibited/i);
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.toolTraces[0].error).toMatch(/prohibited/i);
+      expect(body.diagnosis.facts).toEqual(["Direct restart was blocked"]);
+
+      const auditRes = await app.inject({
+        method: "GET",
+        url: `/api/audit?serviceId=${serviceId}`,
+      });
+      expect(auditRes.statusCode).toBe(200);
+      expect(auditRes.json()).toContainEqual(
+        expect.objectContaining({
+          actor: "assistant",
+          action: "restart",
+          riskLevel: "L2",
+          serviceId,
+          outcome: "rejected",
+        })
+      );
+    } finally {
+      await app.close();
+    }
+  });
 });
