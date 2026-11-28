@@ -6,6 +6,7 @@
       :services="data.services"
       :logs="activeLogs"
       :health-history="activeHealthHistory"
+      :sse-status="sseStatus"
       :webmcp-status="webmcpStatus"
       :mcp-server-status="mcpServerStatus"
       :assistant-response="assistantResponse"
@@ -37,8 +38,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
-import Dashboard, { type Summary, type ServiceItem, type WebMcpStatus } from "./components/Dashboard.vue";
+import { ref, onMounted, onUnmounted } from "vue";
+import Dashboard, {
+  type Summary,
+  type ServiceItem,
+  type WebMcpStatus,
+  type SseConnectionStatus,
+} from "./components/Dashboard.vue";
 import { registerWebMcpTools } from "./services/webmcp.ts";
 import type { LogEntry, LogLevel, HealthCheckResult } from "./interfaces/service.ts";
 import type { DiagnosticResponse } from "./interfaces/assistant.ts";
@@ -62,7 +68,9 @@ const webmcpStatus = ref<WebMcpStatus>({
   supported: false,
   registeredCount: 0,
 });
+const sseStatus = ref<SseConnectionStatus>("disconnected");
 const mcpServerStatus = ref<McpServerStatus | null>(null);
+let eventSource: EventSource | null = null;
 
 const activeLogs = ref<LogEntry[]>([]);
 const activeHealthHistory = ref<HealthCheckResult[]>([]);
@@ -433,12 +441,91 @@ async function handleFilterLogs(filters: { query: string; level?: LogLevel }) {
   }
 }
 
+function parseSseData(event: Event): { data?: Record<string, unknown> } | null {
+  try {
+    return JSON.parse((event as MessageEvent).data);
+  } catch {
+    return null;
+  }
+}
+
+function connectSse() {
+  if (typeof EventSource === "undefined") {
+    return;
+  }
+
+  eventSource?.close();
+  eventSource = new EventSource("/api/events");
+
+  eventSource.onopen = () => {
+    sseStatus.value = "connected";
+  };
+
+  eventSource.onerror = () => {
+    sseStatus.value =
+      eventSource?.readyState === EventSource.CLOSED ? "disconnected" : "reconnecting";
+  };
+
+  eventSource.addEventListener("connected", () => {
+    sseStatus.value = "connected";
+  });
+
+  eventSource.addEventListener("service.registered", () => {
+    void loadServices();
+  });
+
+  eventSource.addEventListener("health.checked", (event) => {
+    void loadServices();
+    const payload = parseSseData(event);
+    if (
+      currentSelectedId.value &&
+      payload?.data?.serviceId === currentSelectedId.value
+    ) {
+      void fetchHealthHistory(currentSelectedId.value);
+    }
+  });
+
+  const handleOperationEvent = (event: Event) => {
+    void loadServices();
+    const payload = parseSseData(event);
+    if (
+      currentSelectedId.value &&
+      (!payload?.data?.serviceId || payload.data.serviceId === currentSelectedId.value)
+    ) {
+      void fetchPendingOperations(currentSelectedId.value);
+      void fetchAuditLog(currentSelectedId.value);
+    }
+  };
+
+  eventSource.addEventListener("operation.requested", handleOperationEvent);
+  eventSource.addEventListener("operation.confirmed", handleOperationEvent);
+  eventSource.addEventListener("audit.recorded", handleOperationEvent);
+
+  const handleIncidentEvent = () => {
+    void fetchIncidents(currentSelectedId.value ?? undefined);
+  };
+
+  eventSource.addEventListener("incident.created", handleIncidentEvent);
+  eventSource.addEventListener("incident.updated", handleIncidentEvent);
+
+  eventSource.addEventListener("monitor.linked", () => {
+    void fetchUptimeKumaMonitors();
+    void loadServices();
+  });
+}
+
 onMounted(() => {
   loadServices();
   fetchUptimeKumaMonitors();
   fetchN8nData();
   fetchMcpServerStatus();
   initWebMcp();
+  connectSse();
+});
+
+onUnmounted(() => {
+  eventSource?.close();
+  eventSource = null;
 });
 </script>
 
@@ -464,6 +551,7 @@ body {
   gap: 0.5rem;
   align-items: center;
 }
+.sse-status,
 .webmcp-status,
 .mcp-server-status {
   padding: 0.3rem 0.65rem;
@@ -471,12 +559,19 @@ body {
   font-size: 0.85rem;
   font-weight: 600;
 }
+.sse-status.connected,
 .webmcp-status.active,
 .mcp-server-status.active {
   background: #064e3b;
   color: #6ee7b7;
   border: 1px solid #059669;
 }
+.sse-status.reconnecting {
+  background: #78350f;
+  color: #fde68a;
+  border: 1px solid #d97706;
+}
+.sse-status.disconnected,
 .webmcp-status.inactive,
 .mcp-server-status.inactive {
   background: #1e293b;

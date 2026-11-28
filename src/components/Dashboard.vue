@@ -5,6 +5,14 @@
         <h1>Homelab Control Center</h1>
         <div class="header-badges">
           <span
+            class="sse-status"
+            role="status"
+            aria-live="polite"
+            :class="sseStatus"
+          >
+            {{ sseStatus === 'connected' ? 'Live: Connected' : sseStatus === 'reconnecting' ? 'Live: Reconnecting' : 'Live: Offline' }}
+          </span>
+          <span
             v-if="mcpServerStatus"
             class="mcp-server-status"
             :class="{ active: mcpServerStatus.enabled, inactive: !mcpServerStatus.enabled }"
@@ -134,13 +142,13 @@
         @create-incident="(input) => emit('createIncident', input)"
         @update-incident="(id, input) => emit('updateIncident', id, input)"
       />
-
-      <UptimeKumaMonitors
-        :service-id="selectedService.id"
-        :monitors="uptimeKumaMonitors"
-        @link-monitor="(mId, sId) => emit('linkMonitor', mId, sId)"
-      />
     </aside>
+
+    <UptimeKumaMonitors
+      :service-id="selectedService?.id"
+      :monitors="uptimeKumaMonitors"
+      @link-monitor="(mId, sId) => emit('linkMonitor', mId, sId)"
+    />
 
     <N8nWorkflows
       :summary="n8nSummary"
@@ -200,6 +208,8 @@ export interface WebMcpStatus {
   registeredCount: number;
 }
 
+export type SseConnectionStatus = "connected" | "reconnecting" | "disconnected";
+
 const props = withDefaults(
   defineProps<{
     summary?: Summary;
@@ -207,6 +217,7 @@ const props = withDefaults(
     services?: ServiceItem[];
     logs?: LogEntry[];
     healthHistory?: HealthCheckResult[];
+    sseStatus?: SseConnectionStatus;
     webmcpStatus?: WebMcpStatus;
     mcpServerStatus?: McpServerStatus | null;
     assistantResponse?: DiagnosticResponse | null;
@@ -228,6 +239,7 @@ const props = withDefaults(
     services: () => [],
     logs: () => [],
     healthHistory: () => [],
+    sseStatus: "disconnected",
     webmcpStatus: () => ({ supported: false, registeredCount: 0 }),
     mcpServerStatus: null,
     assistantResponse: null,
