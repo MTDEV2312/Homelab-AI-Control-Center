@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { describe, it, expect, afterEach } from "vitest";
 import { buildApp } from "../../src/app.ts";
 import { OpenAiLlmAdapter } from "../../src/adapters/openAiLlmAdapter.ts";
+import { createAdaptersFromEnv } from "../../src/config/env.ts";
 
 describe("OpenAiLlmAdapter", () => {
   let activeServer: http.Server | null = null;
@@ -150,6 +151,99 @@ describe("OpenAiLlmAdapter", () => {
         toolTraces: [],
         diagnosis: {
           facts: ["Ollama responded locally"],
+          hypotheses: [],
+          evidence: [],
+          recommendations: [],
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("createAdaptersFromEnv wires llmProvider from LLM_BASE_URL and LLM_MODEL while ignoring placeholders and partial config", async () => {
+    const placeholderAdapters = createAdaptersFromEnv({
+      LLM_BASE_URL: "your_llm_base_url_here",
+      LLM_MODEL: "your_llm_model_here",
+      LLM_API_KEY: "your_llm_api_key_here",
+    });
+    expect(placeholderAdapters.llmProvider).toBeUndefined();
+
+    const unconfiguredApp = buildApp(placeholderAdapters);
+    try {
+      const unconfiguredRes = await unconfiguredApp.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Check status" },
+      });
+      expect(unconfiguredRes.statusCode).toBe(503);
+      expect(unconfiguredRes.json()).toEqual({
+        error: "LLM provider is not configured or unavailable",
+      });
+    } finally {
+      await unconfiguredApp.close();
+    }
+
+    expect(
+      createAdaptersFromEnv({ LLM_BASE_URL: "http://localhost:11434/v1" }).llmProvider
+    ).toBeUndefined();
+    expect(
+      createAdaptersFromEnv({ LLM_MODEL: "llama3.2" }).llmProvider
+    ).toBeUndefined();
+
+    let hasAuthHeader = true;
+    const baseUrl = await startMockLlmServer((req, _rawBody, res) => {
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        hasAuthHeader = "authorization" in req.headers;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify({
+                    diagnosis: {
+                      facts: ["Wired from env"],
+                      hypotheses: [],
+                      evidence: [],
+                      recommendations: [],
+                    },
+                  }),
+                },
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    const adapters = createAdaptersFromEnv({
+      LLM_BASE_URL: baseUrl,
+      LLM_MODEL: "llama3.2",
+      LLM_API_KEY: "your_llm_api_key_here",
+      LLM_TIMEOUT_MS: "15000",
+    });
+    expect(adapters.llmProvider).toBeDefined();
+
+    const app = buildApp(adapters);
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Check env wiring" },
+      });
+
+      expect(hasAuthHeader).toBe(false);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        query: "Check env wiring",
+        toolTraces: [],
+        diagnosis: {
+          facts: ["Wired from env"],
           hypotheses: [],
           evidence: [],
           recommendations: [],

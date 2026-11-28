@@ -1,5 +1,6 @@
 import { DockerEngineAdapter } from "../adapters/dockerEngineAdapter.ts";
 import { N8nAdapter } from "../adapters/n8nAdapter.ts";
+import { OpenAiLlmAdapter } from "../adapters/openAiLlmAdapter.ts";
 import { SqliteRepository } from "../adapters/sqliteRepository.ts";
 import { UptimeKumaAdapter } from "../adapters/uptimeKumaAdapter.ts";
 import type { AppOptions } from "../app.ts";
@@ -54,6 +55,19 @@ export function createAdaptersFromEnv(env: NodeJS.ProcessEnv = process.env): App
       baseUrl: n8nUrl,
       apiKey: n8nApiKey,
       timeoutMs: parseTimeoutMs(env.N8N_TIMEOUT_MS),
+    });
+  }
+
+  const llmBaseUrl = getConfiguredValue(env.LLM_BASE_URL);
+  const llmModel = getConfiguredValue(env.LLM_MODEL);
+  const llmApiKey = getConfiguredValue(env.LLM_API_KEY);
+
+  if (llmBaseUrl && llmModel) {
+    options.llmProvider = new OpenAiLlmAdapter({
+      baseUrl: llmBaseUrl,
+      model: llmModel,
+      apiKey: llmApiKey,
+      timeoutMs: parseTimeoutMs(env.LLM_TIMEOUT_MS, 30000),
     });
   }
 
