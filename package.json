@@ -6,7 +6,11 @@
   "scripts": {
     "dev:api": "node --experimental-strip-types src/server.ts",
     "dev:web": "vite",
-    "test": "vitest run"
+    "build": "vite build",
+    "start:api": "node --experimental-strip-types src/server.ts",
+    "test": "vitest run",
+    "test:e2e": "vitest run tests/e2e",
+    "test:docker-e2e": "node scripts/e2e-docker.mjs"
   },
   "keywords": [],
   "author": "",
