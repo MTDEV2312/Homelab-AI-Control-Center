@@ -55,5 +55,15 @@ describe("ServiceLogs component", () => {
     const snapBadge = snapshot.find(".logs-stream-badge");
     expect(snapBadge.classes()).toContain("inactive");
     expect(snapBadge.text()).toBe("Snapshot");
+    expect(snapshot.find(".logs-empty").exists()).toBe(true);
+    expect(snapshot.find(".logs-empty").text()).toBe("No logs available");
+
+    const withLogs = mount(ServiceLogs, {
+      props: {
+        logs: [{ timestamp: "2026-11-28T21:00:00Z", level: "info", message: "ok" }],
+        streaming: true,
+      },
+    });
+    expect(withLogs.find(".logs-empty").exists()).toBe(false);
   });
 });

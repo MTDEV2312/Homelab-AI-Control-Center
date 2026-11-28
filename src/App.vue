@@ -82,6 +82,7 @@ const currentSelectedId = ref<string | null>(null);
 let logsEventSource: EventSource | null = null;
 let logReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let postOpRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let lastHandledOperationId: string | null = null;
 
 const assistantResponse = ref<DiagnosticResponse | null>(null);
 const assistantLoading = ref(false);
@@ -282,12 +283,14 @@ async function handleConfirmOperation(operationId: string, confirmationToken: st
       throw new Error(data.error || "Failed to confirm operation");
     }
     pendingOperation.value = null;
-    await loadServices();
     if (currentSelectedId.value) {
-      await fetchAuditLog(currentSelectedId.value);
-      await refreshSelectedServiceDetail(currentSelectedId.value);
-      await connectLogStream(currentSelectedId.value, activeLogFilters.value);
-      schedulePostOperationRefresh(currentSelectedId.value);
+      await handlePostOperationSync(
+        currentSelectedId.value,
+        data.operation?.action,
+        operationId
+      );
+    } else {
+      await loadServices();
     }
   } catch (err: any) {
     operationsError.value = err?.message || "Operation confirmation failed";
@@ -375,18 +378,49 @@ async function loadServices() {
   }
 }
 
-async function refreshSelectedServiceDetail(serviceId: string) {
+async function refreshSelectedServiceDetail(serviceId: string): Promise<ServiceItem | null> {
   try {
     const res = await fetch(`/api/services/${serviceId}`);
     if (res.ok) {
-      const detailed = await res.json();
+      const detailed = (await res.json()) as ServiceItem;
       const idx = data.value.services.findIndex((s) => s.id === serviceId);
       if (idx !== -1) {
         data.value.services[idx] = detailed;
       }
+      return detailed;
     }
   } catch (error) {
     console.error("Failed to refresh service details", error);
+  }
+  return null;
+}
+
+async function handlePostOperationSync(
+  serviceId: string,
+  action?: string,
+  operationId?: string
+) {
+  if (operationId && lastHandledOperationId === operationId) {
+    return;
+  }
+  if (operationId) {
+    lastHandledOperationId = operationId;
+  }
+
+  await loadServices();
+  await fetchAuditLog(serviceId);
+  await refreshSelectedServiceDetail(serviceId);
+
+  if (action === "start" || action === "restart") {
+    await connectLogStream(serviceId, activeLogFilters.value, {
+      preserveUntilFirstLog: true,
+    });
+    schedulePostOperationRefresh(serviceId);
+  } else if (action === "stop") {
+    if (!logsEventSource) {
+      await fetchLogs(serviceId, activeLogFilters.value);
+    }
+    schedulePostOperationRefresh(serviceId);
   }
 }
 
@@ -496,7 +530,8 @@ function disconnectLogStream() {
 
 async function connectLogStream(
   serviceId: string,
-  filters?: { query?: string; level?: LogLevel }
+  filters?: { query?: string; level?: LogLevel },
+  options?: { preserveUntilFirstLog?: boolean }
 ) {
   disconnectLogStream();
 
@@ -505,7 +540,10 @@ async function connectLogStream(
     return;
   }
 
-  activeLogs.value = [];
+  let replaceOnFirstLog = Boolean(options?.preserveUntilFirstLog);
+  if (!replaceOnFirstLog) {
+    activeLogs.value = [];
+  }
 
   const params = new URLSearchParams({ tail: "100" });
   if (filters?.query) params.append("query", filters.query);
@@ -530,25 +568,40 @@ async function connectLogStream(
     if (logsEventSource !== source) return;
     try {
       const entry = JSON.parse((event as MessageEvent).data) as LogEntry;
-      const next = [...activeLogs.value, entry];
-      activeLogs.value = next.length > 500 ? next.slice(-500) : next;
+      if (replaceOnFirstLog) {
+        activeLogs.value = [entry];
+        replaceOnFirstLog = false;
+      } else {
+        const next = [...activeLogs.value, entry];
+        activeLogs.value = next.length > 500 ? next.slice(-500) : next;
+      }
     } catch {
       // Ignore malformed SSE log payload
     }
   });
 
-  source.addEventListener("stream.ended", () => {
+  source.addEventListener("stream.ended", async () => {
     if (logsEventSource !== source) return;
     logsStreaming.value = false;
     source.close();
     logsEventSource = null;
 
-    if (currentSelectedId.value === serviceId) {
-      void refreshSelectedServiceDetail(serviceId);
+    if (currentSelectedId.value !== serviceId) {
+      return;
+    }
+
+    const detailed = await refreshSelectedServiceDetail(serviceId);
+    if (
+      currentSelectedId.value === serviceId &&
+      detailed &&
+      (detailed.status === "running" || detailed.status === "unhealthy")
+    ) {
       logReconnectTimer = setTimeout(() => {
         logReconnectTimer = null;
         if (currentSelectedId.value === serviceId) {
-          void connectLogStream(serviceId, activeLogFilters.value);
+          void connectLogStream(serviceId, activeLogFilters.value, {
+            preserveUntilFirstLog: true,
+          });
         }
       }, 1500);
     }
@@ -557,6 +610,8 @@ async function connectLogStream(
   source.onerror = () => {
     if (logsEventSource === source) {
       logsStreaming.value = false;
+      source.close();
+      logsEventSource = null;
     }
   };
 }
@@ -619,12 +674,16 @@ function connectSse() {
       currentSelectedId.value &&
       (!payload?.data?.serviceId || payload.data.serviceId === currentSelectedId.value)
     ) {
-      void fetchPendingOperations(currentSelectedId.value);
-      void fetchAuditLog(currentSelectedId.value);
       if (event.type === "operation.confirmed") {
-        void refreshSelectedServiceDetail(currentSelectedId.value);
-        void connectLogStream(currentSelectedId.value, activeLogFilters.value);
-        schedulePostOperationRefresh(currentSelectedId.value);
+        const action =
+          typeof payload?.data?.action === "string" ? payload.data.action : undefined;
+        const operationId =
+          typeof payload?.data?.operationId === "string" ? payload.data.operationId : undefined;
+        void fetchPendingOperations(currentSelectedId.value);
+        void handlePostOperationSync(currentSelectedId.value, action, operationId);
+      } else {
+        void fetchPendingOperations(currentSelectedId.value);
+        void fetchAuditLog(currentSelectedId.value);
       }
     }
   };

@@ -23,7 +23,8 @@
       </span>
     </div>
 
-    <div ref="logsListRef" class="logs-list">
+    <div ref="logsListRef" class="logs-list" @scroll="handleScroll">
+      <div v-if="logs.length === 0" class="logs-empty">No logs available</div>
       <div
         v-for="(log, idx) in logs"
         :key="idx"
@@ -59,10 +60,20 @@ const emit = defineEmits<{
 const query = ref("");
 const level = ref<LogLevel | "">("");
 const logsListRef = ref<HTMLElement | null>(null);
+const isPinnedToBottom = ref(true);
+
+function handleScroll() {
+  const el = logsListRef.value;
+  if (!el) return;
+  isPinnedToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+}
 
 watch(
   () => props.logs.length,
-  async () => {
+  async (newLen, oldLen) => {
+    if (newLen <= oldLen || !isPinnedToBottom.value) {
+      return;
+    }
     await nextTick();
     if (logsListRef.value) {
       logsListRef.value.scrollTop = logsListRef.value.scrollHeight;
@@ -123,6 +134,7 @@ function emitFilterChange() {
   border: 1px solid #334155;
 }
 .logs-list {
+  min-height: 180px;
   max-height: 320px;
   overflow-y: auto;
   background: #0f172a;
@@ -131,6 +143,11 @@ function emitFilterChange() {
   font-family: monospace;
   font-size: 0.85rem;
   padding: 0.5rem;
+}
+.logs-empty {
+  color: #64748b;
+  padding: 0.75rem;
+  text-align: center;
 }
 .log-entry {
   display: flex;
