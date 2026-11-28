@@ -104,7 +104,10 @@ export function buildApp(options: AppOptions = {}) {
       llmProvider: options.llmProvider,
     });
 
-  registerServicesRoutes(app, { serviceManager });
+  registerServicesRoutes(app, {
+    serviceManager,
+    heartbeatMs: options.sseHeartbeatMs,
+  });
   registerToolsRoutes(app, { toolService });
   registerAssistantRoutes(app, { assistantService });
   registerOperationsRoutes(app, { operationService });

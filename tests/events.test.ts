@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import http from "node:http";
-import { buildApp, EventBus } from "../src/app.ts";
+import { buildApp, EventBus, type DockerClient } from "../src/app.ts";
 import type { AddressInfo } from "node:net";
 
 interface ParsedSseEvent {
@@ -229,5 +229,84 @@ describe("Real-time SSE & Health Endpoints", () => {
     expect(hcEv.data.data.serviceId).toBe(s1.id);
     const healthEvents = client.events.filter((e) => e.event === "health.checked");
     expect(healthEvents).toHaveLength(1);
+  });
+
+  it("streams redacted live container logs via GET /api/services/:id/logs/stream, handles filters, 404, and closes cleanly", async () => {
+    let emitEntry: ((entry: any) => void) | null = null;
+    let triggerEnd: (() => void) | null = null;
+    let stoppedByServer = false;
+
+    const mockDocker: DockerClient = {
+      getContainerStatus: async () => "running",
+      streamContainerLogs: (_containerId, onEntry, options) => {
+        emitEntry = onEntry;
+        triggerEnd = options?.onEnd ?? null;
+        onEntry({
+          timestamp: "2026-11-28T21:40:00.000Z",
+          level: "info",
+          message: "Initial auth Bearer secret-abc-123",
+        });
+        return () => {
+          stoppedByServer = true;
+        };
+      },
+    };
+
+    const app = buildApp({ dockerClient: mockDocker, sseHeartbeatMs: 60000 });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    cleanups.push(() => app.close());
+    const port = (app.server.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    // 404 for unknown service
+    const missing = await fetch(`${baseUrl}/api/services/non-existent/logs/stream`);
+    expect(missing.status).toBe(404);
+
+    // Register service
+    const svcRes = await fetch(`${baseUrl}/api/services`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "jellyfin", externalId: "jf-ctr", integration: "docker" }),
+    });
+    const svc = await svcRes.json();
+
+    const streamClient = connectSseClient(
+      `${baseUrl}/api/services/${svc.id}/logs/stream?level=error&query=timeout`
+    );
+    cleanups.push(() => streamClient.close());
+    await streamClient.ready;
+    expect(streamClient.getStatusCode()).toBe(200);
+    expect(streamClient.getHeaders()["content-type"]).toContain("text/event-stream");
+    await streamClient.waitForEvent((e) => e.event === "connected");
+
+    // Non-matching entry is filtered out; matching entry arrives redacted
+    emitEntry!({
+      timestamp: "2026-11-28T21:40:01.000Z",
+      level: "info",
+      message: "timeout ignored because level is info",
+    });
+    emitEntry!({
+      timestamp: "2026-11-28T21:40:02.000Z",
+      level: "error",
+      message: "Database timeout with token=super-secret-xyz",
+    });
+
+    const logEv = await streamClient.waitForEvent((e) => e.event === "log");
+    expect(logEv.data.level).toBe("error");
+    expect(logEv.data.message).toBe("Database timeout with token=[REDACTED]");
+    expect(streamClient.events.filter((e) => e.event === "log")).toHaveLength(1);
+
+    // Stream ends when container stops/restarts
+    triggerEnd!();
+    const endedEv = await streamClient.waitForEvent((e) => e.event === "stream.ended");
+    expect(endedEv.data.reason).toBe("container_stream_ended");
+
+    // Verify app.close() stops active upstream stream cleanly
+    const activeClient = connectSseClient(`${baseUrl}/api/services/${svc.id}/logs/stream`);
+    cleanups.push(() => activeClient.close());
+    await activeClient.ready;
+    await activeClient.waitForEvent((e) => e.event === "connected");
+    await app.close();
+    expect(stoppedByServer).toBe(true);
   });
 });

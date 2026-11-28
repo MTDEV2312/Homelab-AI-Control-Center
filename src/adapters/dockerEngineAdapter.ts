@@ -7,6 +7,7 @@ import type {
   LogEntry,
   LogFilterOptions,
   LogLevel,
+  LogStreamOptions,
   ServiceStatus,
 } from "../interfaces/service.ts";
 
@@ -269,6 +270,155 @@ export class DockerEngineAdapter implements DockerClient {
     }
 
     return decodeDockerLogs(res.body);
+  }
+
+  streamContainerLogs(
+    containerId: string,
+    onEntry: (entry: LogEntry) => void,
+    options?: LogStreamOptions
+  ): () => void {
+    const params = new URLSearchParams({
+      follow: "true",
+      stdout: "true",
+      stderr: "true",
+      timestamps: "true",
+    });
+
+    const tail =
+      options?.tail && options.tail > 0 ? Math.min(options.tail, 500) : 100;
+    params.set("tail", String(tail));
+
+    if (options?.since) {
+      const sinceMs = Date.parse(options.since);
+      if (!Number.isNaN(sinceMs)) {
+        params.set("since", String(Math.floor(sinceMs / 1000)));
+      }
+    }
+
+    const reqPath = `/containers/${encodeURIComponent(containerId)}/logs?${params.toString()}`;
+    let stopped = false;
+    let resRef: http.IncomingMessage | null = null;
+    let mode: "unknown" | "multiplexed" | "tty" = "unknown";
+    let binBuffer: Buffer = Buffer.alloc(0);
+    let textCarry = "";
+
+    const emitLines = (streamType: 1 | 2, chunkText: string, flushLast: boolean) => {
+      const combined = streamType === 1 && mode === "tty" ? textCarry + chunkText : chunkText;
+      const lines = combined.split("\n");
+      const last = flushLast ? "" : (lines.pop() ?? "");
+      if (mode === "tty") {
+        textCarry = last;
+      }
+      for (const line of lines) {
+        const parsed = parseLogLine(streamType, line);
+        if (parsed) {
+          onEntry(parsed);
+        }
+      }
+      if (flushLast && last) {
+        const parsed = parseLogLine(streamType, last);
+        if (parsed) {
+          onEntry(parsed);
+        }
+      }
+    };
+
+    const handleResponse = (res: http.IncomingMessage) => {
+      resRef = res;
+      const statusCode = res.statusCode ?? 500;
+      if (statusCode >= 400) {
+        res.resume();
+        res.destroy();
+        if (!stopped) {
+          options?.onError?.(new Error(`Docker log stream failed with status ${statusCode}`));
+        }
+        return;
+      }
+
+      res.on("data", (chunk: Buffer) => {
+        if (stopped) return;
+        binBuffer = Buffer.concat([binBuffer, chunk]);
+
+        if (mode === "unknown") {
+          if (binBuffer.length < 8) {
+            return;
+          }
+          const isMux =
+            (binBuffer[0] === 1 || binBuffer[0] === 2) &&
+            binBuffer[1] === 0 &&
+            binBuffer[2] === 0 &&
+            binBuffer[3] === 0;
+          mode = isMux ? "multiplexed" : "tty";
+        }
+
+        if (mode === "multiplexed") {
+          while (binBuffer.length >= 8) {
+            const streamType: 1 | 2 = binBuffer[0] === 2 ? 2 : 1;
+            const frameSize = binBuffer.readUInt32BE(4);
+            if (binBuffer.length < 8 + frameSize) {
+              break;
+            }
+            const payload = binBuffer.subarray(8, 8 + frameSize).toString("utf8");
+            binBuffer = binBuffer.subarray(8 + frameSize);
+            emitLines(streamType, payload, true);
+          }
+        } else if (binBuffer.length > 0) {
+          const text = binBuffer.toString("utf8");
+          binBuffer = Buffer.alloc(0);
+          emitLines(1, text, false);
+        }
+      });
+
+      res.on("end", () => {
+        if (stopped) return;
+        if (mode === "unknown" && binBuffer.length > 0) {
+          mode = "tty";
+          emitLines(1, binBuffer.toString("utf8"), true);
+          binBuffer = Buffer.alloc(0);
+        } else if (mode === "tty" && textCarry) {
+          emitLines(1, "", true);
+          textCarry = "";
+        }
+        options?.onEnd?.();
+      });
+
+      res.on("error", (err) => {
+        if (!stopped) {
+          options?.onError?.(err);
+        }
+      });
+    };
+
+    let req: http.ClientRequest;
+    if (this.socketPath) {
+      req = http.request({ socketPath: this.socketPath, path: reqPath, method: "GET" }, handleResponse);
+    } else {
+      const url = new URL(reqPath, this.baseUrl);
+      const transport = url.protocol === "https:" ? https : http;
+      req = transport.request(
+        {
+          hostname: url.hostname,
+          port: url.port || undefined,
+          path: `${url.pathname}${url.search}`,
+          method: "GET",
+        },
+        handleResponse
+      );
+    }
+
+    req.on("error", (err) => {
+      if (!stopped) {
+        options?.onError?.(err);
+      }
+    });
+    req.end();
+
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      resRef?.destroy();
+      req.destroy();
+    };
   }
 
   async checkHealth(

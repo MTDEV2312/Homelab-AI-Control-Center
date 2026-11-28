@@ -29,6 +29,13 @@ export interface LogFilterOptions {
   limit?: number;
 }
 
+export interface LogStreamOptions {
+  tail?: number;
+  since?: string;
+  onEnd?: () => void;
+  onError?: (error: Error) => void;
+}
+
 export interface ContainerMetrics {
   available: boolean;
   reason?: string;
@@ -42,6 +49,11 @@ export interface DockerClient {
   getContainerStatus(containerId: string): Promise<ServiceStatus>;
   getContainerMetrics?(containerId: string): Promise<Omit<ContainerMetrics, "available">>;
   getContainerLogs?(containerId: string, options?: LogFilterOptions): Promise<LogEntry[]>;
+  streamContainerLogs?(
+    containerId: string,
+    onEntry: (entry: LogEntry) => void,
+    options?: LogStreamOptions
+  ): () => void;
   checkHealth?(containerId: string): Promise<{ status: HealthStatus; latencyMs: number; errorCode?: string }>;
   executeContainerAction?(containerId: string, action: string): Promise<void>;
 }

@@ -287,4 +287,84 @@ describe("DockerEngineAdapter", () => {
       await new Promise<void>((resolve) => pipeServer.close(() => resolve()));
     }
   });
+
+  it("streams chunked multiplexed and TTY container logs and stops cleanly", async () => {
+    const entries: any[] = [];
+    let ended = false;
+    let requestedUrl = "";
+
+    const frame1 = frameDockerLog(1, "2026-11-28T21:00:00.000Z First chunked line\n");
+    const frame2 = frameDockerLog(2, "2026-11-28T21:00:01.000Z Error line across chunks\n");
+
+    const baseUrl = await startMockDockerServer((req, res) => {
+      requestedUrl = req.url || "";
+      res.writeHead(200, { "Content-Type": "application/vnd.docker.multiplexed-stream" });
+      res.write(frame1.subarray(0, 5));
+      setTimeout(() => {
+        res.write(Buffer.concat([frame1.subarray(5), frame2.subarray(0, 12)]));
+      }, 15);
+      setTimeout(() => {
+        res.end(frame2.subarray(12));
+      }, 30);
+    });
+
+    const adapter = new DockerEngineAdapter({ baseUrl });
+    const stop = adapter.streamContainerLogs(
+      "jellyfin",
+      (entry) => entries.push(entry),
+      {
+        tail: 25,
+        onEnd: () => {
+          ended = true;
+        },
+      }
+    );
+
+    await new Promise<void>((resolve) => {
+      const check = () => (ended ? resolve() : setTimeout(check, 10));
+      check();
+    });
+    stop();
+
+    expect(requestedUrl).toContain("follow=true");
+    expect(requestedUrl).toContain("tail=25");
+    expect(entries).toEqual([
+      {
+        timestamp: "2026-11-28T21:00:00.000Z",
+        level: "info",
+        message: "First chunked line",
+      },
+      {
+        timestamp: "2026-11-28T21:00:01.000Z",
+        level: "error",
+        message: "Error line across chunks",
+      },
+    ]);
+
+    // TTY stream + explicit stop()
+    const ttyEntries: any[] = [];
+    let serverSocketClosed = false;
+    const ttyUrl = await startMockDockerServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.write("2026-11-28T21:05:00.000Z TTY line 1\n2026-11-28T21:05:01.000Z WARN ");
+      res.on("close", () => {
+        serverSocketClosed = true;
+      });
+    });
+
+    const ttyAdapter = new DockerEngineAdapter({ baseUrl: ttyUrl });
+    const stopTty = ttyAdapter.streamContainerLogs("tty-ctr", (e) => ttyEntries.push(e));
+    await new Promise((r) => setTimeout(r, 40));
+    stopTty();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(ttyEntries).toEqual([
+      {
+        timestamp: "2026-11-28T21:05:00.000Z",
+        level: "info",
+        message: "TTY line 1",
+      },
+    ]);
+    expect(serverSocketClosed).toBe(true);
+  });
 });

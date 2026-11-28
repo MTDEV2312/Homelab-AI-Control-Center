@@ -357,6 +357,49 @@ export class ServiceManager {
     };
   }
 
+  hasService(id: string): boolean {
+    return Boolean(this.getServiceRecord(id));
+  }
+
+  streamLogs(
+    id: string,
+    onEntry: (entry: LogEntry) => void,
+    options?: LogFilterOptions & {
+      tail?: number;
+      onEnd?: () => void;
+      onError?: (err: Error) => void;
+    }
+  ): (() => void) | null {
+    const service = this.getServiceRecord(id);
+    if (!service) return null;
+
+    const queryLower = options?.query?.toLowerCase();
+    const filteredOnEntry = (entry: LogEntry) => {
+      const redacted: LogEntry = {
+        ...entry,
+        message: redactLogMessage(entry.message),
+      };
+      if (options?.level && redacted.level !== options.level) {
+        return;
+      }
+      if (queryLower && !redacted.message.toLowerCase().includes(queryLower)) {
+        return;
+      }
+      onEntry(redacted);
+    };
+
+    if (this.dockerClient?.streamContainerLogs && service.integration === "docker") {
+      return this.dockerClient.streamContainerLogs(service.externalId, filteredOnEntry, {
+        tail: options?.tail ?? options?.limit,
+        since: options?.since,
+        onEnd: options?.onEnd,
+        onError: options?.onError,
+      });
+    }
+
+    return () => {};
+  }
+
   async executeServiceAction(id: string, action: string): Promise<boolean> {
     const service = this.getServiceRecord(id);
     if (!service) return false;
