@@ -7,8 +7,12 @@ export interface OpenAiLlmAdapterOptions {
   timeoutMs?: number;
 }
 
-const SYSTEM_PROMPT =
-  "You are a homelab diagnostics assistant. Respond with strict JSON matching {\"diagnosis\":{\"facts\":string[],\"hypotheses\":string[],\"evidence\":string[],\"recommendations\":string[]}}.";
+const SYSTEM_PROMPT = [
+  "You are a homelab diagnostics assistant.",
+  "Respond with strict JSON only, containing either:",
+  '1) {"toolCall":{"tool":string,"parameters":object}} to run a read-only tool from availableTools, or',
+  '2) {"diagnosis":{"facts":string[],"hypotheses":string[],"evidence":string[],"recommendations":string[]}}.',
+].join(" ");
 
 /** OpenAI-compatible /v1/chat/completions LLM provider adapter. */
 export class OpenAiLlmAdapter implements LlmProvider {
@@ -37,7 +41,16 @@ export class OpenAiLlmAdapter implements LlmProvider {
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: JSON.stringify({ query: input.query, serviceId: input.serviceId }) },
+          {
+            role: "user",
+            content: JSON.stringify({
+              query: input.query,
+              serviceId: input.serviceId,
+              step: input.step,
+              availableTools: input.availableTools,
+              toolResults: input.toolResults,
+            }),
+          },
         ],
       }),
     });
@@ -46,6 +59,14 @@ export class OpenAiLlmAdapter implements LlmProvider {
       choices?: Array<{ message?: { content?: string } }>;
     };
     const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? "{}") as LlmChatOutput;
-    return { diagnosis: parsed.diagnosis };
+    const toolCall =
+      parsed.toolCall && typeof parsed.toolCall.tool === "string"
+        ? { tool: parsed.toolCall.tool, parameters: parsed.toolCall.parameters ?? {} }
+        : undefined;
+
+    return {
+      ...(toolCall ? { toolCall } : {}),
+      ...(parsed.diagnosis ? { diagnosis: parsed.diagnosis } : {}),
+    };
   }
 }

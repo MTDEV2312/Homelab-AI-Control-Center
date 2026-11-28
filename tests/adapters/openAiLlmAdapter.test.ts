@@ -253,4 +253,91 @@ describe("OpenAiLlmAdapter", () => {
       await app.close();
     }
   });
+
+  it("executes multi-step read-only tool calls and feeds live toolResults into subsequent chat prompts", async () => {
+    const sentPayloads: Array<Record<string, any>> = [];
+
+    const baseUrl = await startMockLlmServer((req, rawBody, res) => {
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        const parsedBody = JSON.parse(rawBody) as {
+          messages?: Array<{ role: string; content: string }>;
+        };
+        const userMessage = parsedBody.messages?.find((m) => m.role === "user")?.content ?? "{}";
+        sentPayloads.push(JSON.parse(userMessage) as Record<string, any>);
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        const content =
+          sentPayloads.length === 1
+            ? { toolCall: { tool: "list_services", parameters: {} } }
+            : {
+                diagnosis: {
+                  facts: ["Service jellyfin is running"],
+                  hypotheses: ["Healthy container"],
+                  evidence: ["list_services returned running"],
+                  recommendations: ["No action needed"],
+                },
+              };
+
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { role: "assistant", content: JSON.stringify(content) } }],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    const app = buildApp({
+      dockerClient: {
+        async getContainerStatus() {
+          return "running";
+        },
+      },
+      llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
+    });
+
+    try {
+      await app.inject({
+        method: "POST",
+        url: "/api/services",
+        payload: { name: "jellyfin", externalId: "jf-ctr", integration: "docker" },
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/assistant/diagnose",
+        payload: { query: "Is jellyfin healthy?" },
+      });
+
+      expect(sentPayloads).toHaveLength(2);
+      expect(sentPayloads[0].step).toBe(0);
+      expect(sentPayloads[0].toolResults).toEqual([]);
+      expect(
+        (sentPayloads[0].availableTools as Array<{ name: string }>).some(
+          (t) => t.name === "list_services"
+        )
+      ).toBe(true);
+
+      expect(sentPayloads[1].step).toBe(1);
+      expect(sentPayloads[1].toolResults).toHaveLength(1);
+      expect(sentPayloads[1].toolResults[0].tool).toBe("list_services");
+      expect(JSON.stringify(sentPayloads[1].toolResults[0].result)).toContain("jellyfin");
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.toolTraces).toHaveLength(1);
+      expect(body.toolTraces[0].tool).toBe("list_services");
+      expect(body.toolTraces[0].parameters).toEqual({});
+      expect(body.diagnosis).toEqual({
+        facts: ["Service jellyfin is running"],
+        hypotheses: ["Healthy container"],
+        evidence: ["list_services returned running"],
+        recommendations: ["No action needed"],
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });
