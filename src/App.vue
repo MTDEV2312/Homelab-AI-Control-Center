@@ -5,6 +5,7 @@
       :integration-status="data.integrationStatus"
       :services="data.services"
       :logs="activeLogs"
+      :logs-streaming="logsStreaming"
       :health-history="activeHealthHistory"
       :sse-status="sseStatus"
       :webmcp-status="webmcpStatus"
@@ -23,6 +24,7 @@
       :n8n-failed-executions="n8nFailedExecutions"
       @register-service="handleRegister"
       @select-service="handleSelectService"
+      @deselect-service="handleDeselectService"
       @filter-logs="handleFilterLogs"
       @run-health-check="handleRunHealthCheck"
       @ask-ai-assistant="handleAskAiAssistant"
@@ -73,8 +75,13 @@ const mcpServerStatus = ref<McpServerStatus | null>(null);
 let eventSource: EventSource | null = null;
 
 const activeLogs = ref<LogEntry[]>([]);
+const logsStreaming = ref(false);
+const activeLogFilters = ref<{ query: string; level?: LogLevel }>({ query: "" });
 const activeHealthHistory = ref<HealthCheckResult[]>([]);
 const currentSelectedId = ref<string | null>(null);
+let logsEventSource: EventSource | null = null;
+let logReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let postOpRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 const assistantResponse = ref<DiagnosticResponse | null>(null);
 const assistantLoading = ref(false);
@@ -278,6 +285,9 @@ async function handleConfirmOperation(operationId: string, confirmationToken: st
     await loadServices();
     if (currentSelectedId.value) {
       await fetchAuditLog(currentSelectedId.value);
+      await refreshSelectedServiceDetail(currentSelectedId.value);
+      await connectLogStream(currentSelectedId.value, activeLogFilters.value);
+      schedulePostOperationRefresh(currentSelectedId.value);
     }
   } catch (err: any) {
     operationsError.value = err?.message || "Operation confirmation failed";
@@ -344,11 +354,53 @@ async function loadServices() {
   try {
     const res = await fetch("/api/services");
     if (res.ok) {
-      data.value = await res.json();
+      const nextData = await res.json();
+      if (currentSelectedId.value) {
+        const prevSelected = data.value.services.find(
+          (s) => s.id === currentSelectedId.value
+        );
+        if (prevSelected?.metrics) {
+          const nextIdx = nextData.services.findIndex(
+            (s: ServiceItem) => s.id === currentSelectedId.value
+          );
+          if (nextIdx !== -1 && !nextData.services[nextIdx].metrics) {
+            nextData.services[nextIdx].metrics = prevSelected.metrics;
+          }
+        }
+      }
+      data.value = nextData;
     }
   } catch (error) {
     console.error("Failed to fetch services", error);
   }
+}
+
+async function refreshSelectedServiceDetail(serviceId: string) {
+  try {
+    const res = await fetch(`/api/services/${serviceId}`);
+    if (res.ok) {
+      const detailed = await res.json();
+      const idx = data.value.services.findIndex((s) => s.id === serviceId);
+      if (idx !== -1) {
+        data.value.services[idx] = detailed;
+      }
+    }
+  } catch (error) {
+    console.error("Failed to refresh service details", error);
+  }
+}
+
+function schedulePostOperationRefresh(serviceId: string) {
+  if (postOpRefreshTimer) {
+    clearTimeout(postOpRefreshTimer);
+  }
+  postOpRefreshTimer = setTimeout(() => {
+    postOpRefreshTimer = null;
+    if (currentSelectedId.value === serviceId) {
+      void loadServices();
+      void refreshSelectedServiceDetail(serviceId);
+    }
+  }, 1000);
 }
 
 async function handleRegister(payload: { name: string; externalId: string; integration: string }) {
@@ -368,17 +420,10 @@ async function handleRegister(payload: { name: string; externalId: string; integ
 
 async function handleSelectService(service: ServiceItem) {
   currentSelectedId.value = service.id;
+  activeLogFilters.value = { query: "" };
   try {
-    const res = await fetch(`/api/services/${service.id}`);
-    if (res.ok) {
-      const detailed = await res.json();
-      const idx = data.value.services.findIndex((s) => s.id === service.id);
-      if (idx !== -1) {
-        data.value.services[idx] = detailed;
-      }
-    }
-
-    await fetchLogs(service.id);
+    await refreshSelectedServiceDetail(service.id);
+    await connectLogStream(service.id);
     await fetchHealthHistory(service.id);
     await fetchAuditLog(service.id);
     await fetchIncidents(service.id);
@@ -387,6 +432,11 @@ async function handleSelectService(service: ServiceItem) {
   } catch (error) {
     console.error("Failed to fetch service details", error);
   }
+}
+
+function handleDeselectService() {
+  currentSelectedId.value = null;
+  disconnectLogStream();
 }
 
 async function fetchHealthHistory(serviceId: string) {
@@ -409,9 +459,8 @@ async function handleRunHealthCheck(serviceId: string) {
     if (res.ok) {
       await loadServices();
       await fetchHealthHistory(serviceId);
-      const detailed = data.value.services.find((s) => s.id === serviceId);
-      if (detailed) {
-        handleSelectService(detailed);
+      if (currentSelectedId.value === serviceId) {
+        await refreshSelectedServiceDetail(serviceId);
       }
     }
   } catch (error) {
@@ -435,9 +484,87 @@ async function fetchLogs(serviceId: string, filters?: { query?: string; level?: 
   }
 }
 
+function disconnectLogStream() {
+  if (logReconnectTimer) {
+    clearTimeout(logReconnectTimer);
+    logReconnectTimer = null;
+  }
+  logsEventSource?.close();
+  logsEventSource = null;
+  logsStreaming.value = false;
+}
+
+async function connectLogStream(
+  serviceId: string,
+  filters?: { query?: string; level?: LogLevel }
+) {
+  disconnectLogStream();
+
+  if (typeof EventSource === "undefined") {
+    await fetchLogs(serviceId, filters);
+    return;
+  }
+
+  activeLogs.value = [];
+
+  const params = new URLSearchParams({ tail: "100" });
+  if (filters?.query) params.append("query", filters.query);
+  if (filters?.level) params.append("level", filters.level);
+
+  const source = new EventSource(`/api/services/${serviceId}/logs/stream?${params.toString()}`);
+  logsEventSource = source;
+
+  source.onopen = () => {
+    if (logsEventSource === source) {
+      logsStreaming.value = true;
+    }
+  };
+
+  source.addEventListener("connected", () => {
+    if (logsEventSource === source) {
+      logsStreaming.value = true;
+    }
+  });
+
+  source.addEventListener("log", (event) => {
+    if (logsEventSource !== source) return;
+    try {
+      const entry = JSON.parse((event as MessageEvent).data) as LogEntry;
+      const next = [...activeLogs.value, entry];
+      activeLogs.value = next.length > 500 ? next.slice(-500) : next;
+    } catch {
+      // Ignore malformed SSE log payload
+    }
+  });
+
+  source.addEventListener("stream.ended", () => {
+    if (logsEventSource !== source) return;
+    logsStreaming.value = false;
+    source.close();
+    logsEventSource = null;
+
+    if (currentSelectedId.value === serviceId) {
+      void refreshSelectedServiceDetail(serviceId);
+      logReconnectTimer = setTimeout(() => {
+        logReconnectTimer = null;
+        if (currentSelectedId.value === serviceId) {
+          void connectLogStream(serviceId, activeLogFilters.value);
+        }
+      }, 1500);
+    }
+  });
+
+  source.onerror = () => {
+    if (logsEventSource === source) {
+      logsStreaming.value = false;
+    }
+  };
+}
+
 async function handleFilterLogs(filters: { query: string; level?: LogLevel }) {
+  activeLogFilters.value = filters;
   if (currentSelectedId.value) {
-    await fetchLogs(currentSelectedId.value, filters);
+    await connectLogStream(currentSelectedId.value, filters);
   }
 }
 
@@ -494,6 +621,11 @@ function connectSse() {
     ) {
       void fetchPendingOperations(currentSelectedId.value);
       void fetchAuditLog(currentSelectedId.value);
+      if (event.type === "operation.confirmed") {
+        void refreshSelectedServiceDetail(currentSelectedId.value);
+        void connectLogStream(currentSelectedId.value, activeLogFilters.value);
+        schedulePostOperationRefresh(currentSelectedId.value);
+      }
     }
   };
 
@@ -524,6 +656,11 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (postOpRefreshTimer) {
+    clearTimeout(postOpRefreshTimer);
+    postOpRefreshTimer = null;
+  }
+  disconnectLogStream();
   eventSource?.close();
   eventSource = null;
 });

@@ -80,7 +80,7 @@
     <aside v-if="selectedService" class="service-detail-panel">
       <div class="panel-header">
         <h3>{{ selectedService.name }} Details</h3>
-        <button class="close-btn" @click="selectedId = null">✕</button>
+        <button class="close-btn" @click="closeServiceDetail">✕</button>
       </div>
       <p>Container: {{ selectedService.externalId }}</p>
       <p>Status: {{ selectedService.status }}</p>
@@ -110,7 +110,11 @@
       />
 
       <h4>Container Logs</h4>
-      <ServiceLogs :logs="logs" @filter-change="(f) => emit('filterLogs', f)" />
+      <ServiceLogs
+        :logs="logs"
+        :streaming="logsStreaming"
+        @filter-change="(f) => emit('filterLogs', f)"
+      />
 
       <AiAssistant
         :service-id="selectedService.id"
@@ -216,6 +220,7 @@ const props = withDefaults(
     integrationStatus?: { docker?: string; uptimeKuma?: string; n8n?: string };
     services?: ServiceItem[];
     logs?: LogEntry[];
+    logsStreaming?: boolean;
     healthHistory?: HealthCheckResult[];
     sseStatus?: SseConnectionStatus;
     webmcpStatus?: WebMcpStatus;
@@ -238,6 +243,7 @@ const props = withDefaults(
     integrationStatus: () => ({ docker: "available" }),
     services: () => [],
     logs: () => [],
+    logsStreaming: false,
     healthHistory: () => [],
     sseStatus: "disconnected",
     webmcpStatus: () => ({ supported: false, registeredCount: 0 }),
@@ -260,6 +266,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: "registerService", payload: { name: string; externalId: string; integration: string }): void;
   (e: "selectService", service: ServiceItem): void;
+  (e: "deselectService"): void;
   (e: "filterLogs", filters: { query: string; level?: LogLevel }): void;
   (e: "runHealthCheck", serviceId: string): void;
   (e: "askAiAssistant", query: string, serviceId?: string): void;
@@ -289,6 +296,11 @@ const serviceIncidents = computed(() =>
 function selectService(service: ServiceItem) {
   selectedId.value = service.id;
   emit("selectService", service);
+}
+
+function closeServiceDetail() {
+  selectedId.value = null;
+  emit("deselectService");
 }
 
 function handleSubmit() {

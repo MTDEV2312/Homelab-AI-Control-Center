@@ -13,9 +13,17 @@
         <option value="warn">Warn</option>
         <option value="error">Error</option>
       </select>
+      <span
+        class="logs-stream-badge"
+        role="status"
+        aria-live="polite"
+        :class="{ active: streaming, inactive: !streaming }"
+      >
+        {{ streaming ? "Live tail" : "Snapshot" }}
+      </span>
     </div>
 
-    <div class="logs-list">
+    <div ref="logsListRef" class="logs-list">
       <div
         v-for="(log, idx) in logs"
         :key="idx"
@@ -30,15 +38,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch, nextTick } from "vue";
 import type { LogEntry, LogLevel } from "../interfaces/service.ts";
 
 const props = withDefaults(
   defineProps<{
     logs?: LogEntry[];
+    streaming?: boolean;
   }>(),
   {
     logs: () => [],
+    streaming: false,
   }
 );
 
@@ -48,6 +58,17 @@ const emit = defineEmits<{
 
 const query = ref("");
 const level = ref<LogLevel | "">("");
+const logsListRef = ref<HTMLElement | null>(null);
+
+watch(
+  () => props.logs.length,
+  async () => {
+    await nextTick();
+    if (logsListRef.value) {
+      logsListRef.value.scrollTop = logsListRef.value.scrollHeight;
+    }
+  }
+);
 
 function emitFilterChange() {
   emit("filterChange", {
@@ -67,6 +88,7 @@ function emitFilterChange() {
 .logs-filter-bar {
   display: flex;
   gap: 0.5rem;
+  align-items: center;
 }
 .logs-filter-bar input {
   flex: 1;
@@ -82,6 +104,23 @@ function emitFilterChange() {
   border: 1px solid #334155;
   border-radius: 6px;
   color: #fff;
+}
+.logs-stream-badge {
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.logs-stream-badge.active {
+  background: #064e3b;
+  color: #6ee7b7;
+  border: 1px solid #059669;
+}
+.logs-stream-badge.inactive {
+  background: #1e293b;
+  color: #94a3b8;
+  border: 1px solid #334155;
 }
 .logs-list {
   max-height: 320px;

@@ -41,4 +41,19 @@ describe("ServiceLogs component", () => {
       level: "error",
     });
   });
+
+  it("renders accessible live tail status badge reflecting streaming state", () => {
+    const live = mount(ServiceLogs, { props: { logs: [], streaming: true } });
+    const liveBadge = live.find(".logs-stream-badge");
+    expect(liveBadge.exists()).toBe(true);
+    expect(liveBadge.attributes("role")).toBe("status");
+    expect(liveBadge.attributes("aria-live")).toBe("polite");
+    expect(liveBadge.classes()).toContain("active");
+    expect(liveBadge.text()).toBe("Live tail");
+
+    const snapshot = mount(ServiceLogs, { props: { logs: [], streaming: false } });
+    const snapBadge = snapshot.find(".logs-stream-badge");
+    expect(snapBadge.classes()).toContain("inactive");
+    expect(snapBadge.text()).toBe("Snapshot");
+  });
 });
