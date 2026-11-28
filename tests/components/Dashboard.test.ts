@@ -423,4 +423,46 @@ describe("Dashboard component", () => {
     expect(wrapper.emitted("confirmOperation")).toBeTruthy();
     expect(wrapper.emitted("confirmOperation")?.[0]).toEqual(["op-mcp-1", "token-mcp-1"]);
   });
+
+  it("renders accessible live SSE status badge across connected, reconnecting, and disconnected states", () => {
+    const connected = mount(Dashboard, { props: { sseStatus: "connected" } });
+    const badge = connected.find(".sse-status");
+    expect(badge.exists()).toBe(true);
+    expect(badge.attributes("role")).toBe("status");
+    expect(badge.attributes("aria-live")).toBe("polite");
+    expect(badge.classes()).toContain("connected");
+    expect(badge.text()).toContain("Live: Connected");
+
+    const reconnecting = mount(Dashboard, { props: { sseStatus: "reconnecting" } });
+    expect(reconnecting.find(".sse-status").classes()).toContain("reconnecting");
+    expect(reconnecting.find(".sse-status").text()).toContain("Live: Reconnecting");
+
+    const disconnected = mount(Dashboard, { props: { sseStatus: "disconnected" } });
+    expect(disconnected.find(".sse-status").classes()).toContain("disconnected");
+    expect(disconnected.find(".sse-status").text()).toContain("Live: Offline");
+  });
+
+  it("renders UptimeKumaMonitors at top level even when no service is selected", () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [],
+        uptimeKumaMonitors: [
+          {
+            id: "mon-1",
+            name: "API BUN",
+            status: "up",
+            uptimePercent: 100,
+            latencyMs: 18,
+            heartbeats: [],
+          },
+        ],
+      },
+    });
+
+    expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+    const kumaComp = wrapper.findComponent({ name: "UptimeKumaMonitors" });
+    expect(kumaComp.exists()).toBe(true);
+    expect(kumaComp.text()).toContain("API BUN");
+    expect(kumaComp.text()).toContain("100%");
+  });
 });
