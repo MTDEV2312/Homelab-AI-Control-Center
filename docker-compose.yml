@@ -1,0 +1,52 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    environment:
+      PORT: "3001"
+      SQLITE_DB_PATH: "${DOCKER_SQLITE_DB_PATH:-/data/control-center.db}"
+      DOCKER_HOST: "${DOCKER_HOST:-}"
+      DOCKER_SOCKET_PATH: "${DOCKER_SOCKET_PATH:-}"
+      DOCKER_TIMEOUT_MS: "${DOCKER_TIMEOUT_MS:-5000}"
+      UPTIME_KUMA_URL: "${UPTIME_KUMA_URL:-}"
+      UPTIME_KUMA_SLUG: "${UPTIME_KUMA_SLUG:-}"
+      UPTIME_KUMA_TIMEOUT_MS: "${UPTIME_KUMA_TIMEOUT_MS:-5000}"
+      N8N_URL: "${N8N_URL:-}"
+      N8N_API_KEY: "${N8N_API_KEY:-}"
+      N8N_TIMEOUT_MS: "${N8N_TIMEOUT_MS:-5000}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_TIMEOUT_MS: "${LLM_TIMEOUT_MS:-30000}"
+    volumes:
+      - control_center_data:/data
+      # Optional read-only Docker socket or prefer a Docker socket proxy via DOCKER_HOST:
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  web:
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  control_center_data: {}

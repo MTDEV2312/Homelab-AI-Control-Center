@@ -1,0 +1,10 @@
+node_modules
+.git
+dist
+.env
+*.db
+*.db-wal
+*.db-shm
+tests
+.agents
+Homelab_AI_Control_Center_Propuesta.md
