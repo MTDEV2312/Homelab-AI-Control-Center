@@ -1,14 +1,26 @@
 services:
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      PING: "1"
+      CONTAINERS: "1"
+      POST: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
   api:
     build:
       context: .
       target: api
     restart: unless-stopped
+    depends_on:
+      - docker-proxy
     environment:
       PORT: "3001"
       SQLITE_DB_PATH: "${DOCKER_SQLITE_DB_PATH:-/data/control-center.db}"
-      DOCKER_HOST: "${DOCKER_HOST:-}"
-      DOCKER_SOCKET_PATH: "${DOCKER_SOCKET_PATH:-}"
+      DOCKER_HOST: "${DOCKER_COMPOSE_DOCKER_HOST:-http://docker-proxy:2375}"
+      DOCKER_SOCKET_PATH: "${DOCKER_COMPOSE_DOCKER_SOCKET_PATH:-}"
       DOCKER_TIMEOUT_MS: "${DOCKER_TIMEOUT_MS:-5000}"
       UPTIME_KUMA_URL: "${UPTIME_KUMA_URL:-}"
       UPTIME_KUMA_SLUG: "${UPTIME_KUMA_SLUG:-}"
@@ -22,8 +34,6 @@ services:
       LLM_TIMEOUT_MS: "${LLM_TIMEOUT_MS:-30000}"
     volumes:
       - control_center_data:/data
-      # Optional read-only Docker socket or prefer a Docker socket proxy via DOCKER_HOST:
-      # - /var/run/docker.sock:/var/run/docker.sock:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
