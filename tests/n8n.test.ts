@@ -53,7 +53,7 @@ describe("GET /api/n8n/workflows", () => {
       },
     };
 
-    const app = buildApp({ n8nClient: mockN8nClient });
+    const app = buildApp({ authEnabled: false, n8nClient: mockN8nClient  });
 
     const res = await app.inject({
       method: "GET",
@@ -128,7 +128,7 @@ describe("GET /api/n8n/executions/failed", () => {
       },
     };
 
-    const app = buildApp({ n8nClient: mockN8nClient });
+    const app = buildApp({ authEnabled: false, n8nClient: mockN8nClient  });
 
     // 1. Unfiltered returns only failed executions with redacted error messages
     const allFailedRes = await app.inject({
@@ -186,6 +186,7 @@ describe("n8n graceful degradation", () => {
     };
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";

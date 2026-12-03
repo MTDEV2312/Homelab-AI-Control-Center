@@ -3,7 +3,7 @@ import { buildApp } from "../src/app.ts";
 
 describe("GET /api/tools", () => {
   it("returns read-only tools catalog with parameter schemas", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     const response = await app.inject({
       method: "GET",
@@ -37,7 +37,7 @@ describe("GET /api/tools", () => {
 
 describe("POST /api/tools/execute", () => {
   it("runs list_services and returns services list", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
     await app.inject({
       method: "POST",
       url: "/api/services",
@@ -73,7 +73,7 @@ describe("POST /api/tools/execute", () => {
         uptimeSeconds: 3600,
       }),
     };
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
     const regRes = await app.inject({
       method: "POST",
       url: "/api/services",
@@ -111,7 +111,7 @@ describe("POST /api/tools/execute", () => {
         { timestamp: "2026-11-03T10:01:00Z", message: "Database connection failed", level: "error" as const },
       ],
     };
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
     const regRes = await app.inject({
       method: "POST",
       url: "/api/services",
@@ -142,7 +142,7 @@ describe("POST /api/tools/execute", () => {
   });
 
   it("rejects unknown tool or invalid parameters with 400 error", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     const resUnknown = await app.inject({
       method: "POST",

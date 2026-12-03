@@ -64,6 +64,7 @@ describe("UptimeKumaAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       uptimeKumaClient: new UptimeKumaAdapter({ baseUrl, slug: "homelab" }),
     });
 
@@ -228,6 +229,7 @@ describe("UptimeKumaAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       uptimeKumaClient: new UptimeKumaAdapter({ baseUrl, slug: "homelab" }),
     });
 
@@ -263,6 +265,7 @@ describe("UptimeKumaAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       uptimeKumaClient: new UptimeKumaAdapter({
         baseUrl,
         slug: "homelab",
@@ -343,7 +346,7 @@ describe("UptimeKumaAdapter", () => {
     });
     expect(adapters.uptimeKumaClient).toBeDefined();
 
-    const app = buildApp(adapters);
+    const app = buildApp({ ...adapters, authEnabled: false });
     try {
       const response = await app.inject({
         method: "GET",

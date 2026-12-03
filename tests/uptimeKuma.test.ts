@@ -40,7 +40,7 @@ describe("GET /api/uptime-kuma/monitors", () => {
       },
     };
 
-    const app = buildApp({ uptimeKumaClient: mockUptimeKumaClient });
+    const app = buildApp({ authEnabled: false, uptimeKumaClient: mockUptimeKumaClient  });
 
     const res = await app.inject({
       method: "GET",
@@ -96,6 +96,7 @@ describe("POST /api/uptime-kuma/monitors/:monitorId/link", () => {
     };
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";
@@ -189,6 +190,7 @@ describe("Uptime Kuma graceful degradation", () => {
     };
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";

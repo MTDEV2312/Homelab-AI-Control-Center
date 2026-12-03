@@ -68,6 +68,23 @@ describe("App live log streaming & stopped container stability", () => {
 
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url === "/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            initialized: true,
+            authenticated: true,
+            user: {
+              id: "u-admin",
+              username: "admin",
+              role: "admin",
+              disabled: false,
+              createdAt: "2026-12-01T00:00:00Z",
+              updatedAt: "2026-12-01T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
       if (url === "/api/services") {
         return new Response(
           JSON.stringify({
@@ -174,5 +191,85 @@ describe("App live log streaming & stopped container stability", () => {
     await flushPromises();
 
     expect(logStreams()).toHaveLength(2);
+  });
+
+  it("gates unauthenticated users behind AuthGate without opening SSE or fetching services until authenticated", async () => {
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+
+      if (url === "/api/auth/status") {
+        return new Response(
+          JSON.stringify({ initialized: false, authenticated: false, user: null }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/auth/setup") {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "u-admin",
+              username: "alice",
+              role: "admin",
+              disabled: false,
+              createdAt: "2026-12-01T00:00:00Z",
+              updatedAt: "2026-12-01T00:00:00Z",
+            },
+          }),
+          { status: 201 }
+        );
+      }
+      if (url === "/api/services") {
+        return new Response(
+          JSON.stringify({
+            summary: { total: 0, online: 0, unhealthy: 0 },
+            integrationStatus: { docker: "available" },
+            services: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/uptime-kuma")) {
+        return new Response(JSON.stringify({ integrationStatus: "available", monitors: [] }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith("/api/n8n/workflows")) {
+        return new Response(
+          JSON.stringify({ summary: { total: 0, active: 0, failedExecutions: 0 }, workflows: [] }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/n8n/executions/failed")) {
+        return new Response(JSON.stringify({ executions: [] }), { status: 200 });
+      }
+      if (url === "/api/mcp/status") {
+        return new Response(JSON.stringify({ enabled: true, toolCount: 5 }), { status: 200 });
+      }
+      if (url === "/api/tools") {
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as any;
+
+    const wrapper = mount(App);
+    await flushPromises();
+
+    expect(wrapper.find(".auth-gate").exists()).toBe(true);
+    expect(MockEventSource.instances).toHaveLength(0);
+    expect(requestedUrls).toEqual(["/api/auth/status"]);
+
+    await wrapper.find("#auth-username").setValue("alice");
+    await wrapper.find("#auth-password").setValue("super-secret-123");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(wrapper.find(".auth-gate").exists()).toBe(false);
+    expect(wrapper.text()).toContain("alice · admin");
+    expect(requestedUrls).toContain("/api/auth/setup");
+    expect(requestedUrls).toContain("/api/services");
+    expect(MockEventSource.instances.some((es) => es.url === "/api/events")).toBe(true);
   });
 });

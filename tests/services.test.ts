@@ -3,7 +3,7 @@ import { buildApp } from "../src/app.ts";
 
 describe("POST /api/services", () => {
   it("registers a valid Docker service", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
     const payload = {
       name: "jellyfin",
       externalId: "jellyfin-container",
@@ -38,7 +38,7 @@ describe("GET /api/services", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     await app.inject({
       method: "POST",
@@ -87,7 +87,7 @@ describe("GET /api/services", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockFailingDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockFailingDocker  });
 
     await app.inject({
       method: "POST",
@@ -129,7 +129,7 @@ describe("GET /api/services", () => {
       }),
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -185,7 +185,7 @@ describe("GET /api/services/:id", () => {
       }),
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -222,7 +222,7 @@ describe("GET /api/services/:id", () => {
       getContainerStatus: async () => "stopped" as const,
     };
 
-    const app = buildApp({ dockerClient: mockStoppedDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockStoppedDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -268,7 +268,7 @@ describe("GET /api/services/:id/logs", () => {
       ],
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -327,7 +327,7 @@ describe("GET /api/services/:id/logs", () => {
       getContainerLogs: async () => rawLogs,
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -375,7 +375,7 @@ describe("GET /api/services/:id/logs", () => {
       getContainerLogs: async () => rawLogs,
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -407,7 +407,7 @@ describe("POST /api/services/:id/health-check", () => {
       }),
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",
@@ -456,7 +456,7 @@ describe("GET /api/services/:id/health-checks", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const createRes = await app.inject({
       method: "POST",

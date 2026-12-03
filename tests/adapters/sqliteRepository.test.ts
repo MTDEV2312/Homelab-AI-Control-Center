@@ -57,6 +57,7 @@ describe("SqliteRepository", () => {
 
     const repo1 = new SqliteRepository(dbPath);
     const app1 = buildApp({
+      authEnabled: false,
       repository: repo1,
       dockerClient: mockDocker,
       uptimeKumaClient: mockUptimeKuma,
@@ -144,6 +145,7 @@ describe("SqliteRepository", () => {
     const repo2 = new SqliteRepository(dbPath);
     try {
       const app2 = buildApp({
+      authEnabled: false,
         repository: repo2,
         dockerClient: mockDocker,
         uptimeKumaClient: mockUptimeKuma,

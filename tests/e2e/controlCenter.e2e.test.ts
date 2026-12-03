@@ -51,14 +51,17 @@ function startHttpMock(
   });
 }
 
-function connectSseStream(url: string) {
+function connectSseStream(url: string, cookie?: string) {
   const events: SsePacket[] = [];
   let buffer = "";
   let req: http.ClientRequest;
   let resRef: http.IncomingMessage | null = null;
 
   const ready = new Promise<void>((resolve, reject) => {
-    req = http.get(url, (res) => {
+    req = http.get(
+      url,
+      cookie ? { headers: { Cookie: cookie } } : {},
+      (res) => {
       resRef = res;
       res.setEncoding("utf8");
       res.on("data", (chunk: string) => {
@@ -354,6 +357,8 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       N8N_API_KEY: "n8n-e2e-key",
       LLM_BASE_URL: llmMock.url,
       LLM_MODEL: "qwen2.5-coder",
+      AUTH_ADMIN_USERNAME: "e2eadmin",
+      AUTH_ADMIN_PASSWORD: "e2e-admin-password-123",
     };
 
     const adapters = createAdaptersFromEnv(env);
@@ -362,8 +367,36 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     const port = (app.server.address() as AddressInfo).port;
     const baseUrl = `http://127.0.0.1:${port}`;
 
-    // Connect live SSE client
-    const sse = connectSseStream(`${baseUrl}/api/events`);
+    // Verify fail-closed 401 before login
+    const unauthServicesRes = await fetch(`${baseUrl}/api/services`);
+    expect(unauthServicesRes.status).toBe(401);
+
+    // Login as bootstrapped admin and retain session cookie
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "e2eadmin",
+        password: "e2e-admin-password-123",
+      }),
+    });
+    expect(loginRes.status).toBe(200);
+    const rawCookie = loginRes.headers.get("set-cookie");
+    expect(rawCookie).toBeTruthy();
+    const sessionCookie = rawCookie!.split(";")[0]!;
+    const authHeaders = { Cookie: sessionCookie };
+
+    // Mint an agent:propose MCP API token
+    const tokenRes = await fetch(`${baseUrl}/api/auth/tokens`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "e2e-agent", scope: "agent:propose" }),
+    });
+    expect(tokenRes.status).toBe(201);
+    const mcpBearerToken = (await tokenRes.json()).plaintextToken as string;
+
+    // Connect authenticated live SSE client
+    const sse = connectSseStream(`${baseUrl}/api/events`, sessionCookie);
     await sse.ready;
     await sse.waitForEvent("connected");
 
@@ -376,7 +409,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     // Register Docker service
     const regRes = await fetch(`${baseUrl}/api/services`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "vaultwarden",
         externalId: "vaultwarden-ctr",
@@ -389,7 +422,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     await sse.waitForEvent("service.registered", (e) => e.data.data.serviceId === service.id);
 
     // Fetch service list + detail metrics + redacted logs
-    const listRes = await fetch(`${baseUrl}/api/services`);
+    const listRes = await fetch(`${baseUrl}/api/services`, { headers: authHeaders });
     const listJson = await listRes.json();
     expect(listJson.summary).toEqual({ total: 1, online: 1, unhealthy: 0 });
     expect(listJson.integrationStatus).toEqual({
@@ -398,13 +431,17 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       n8n: "available",
     });
 
-    const detailRes = await fetch(`${baseUrl}/api/services/${service.id}`);
+    const detailRes = await fetch(`${baseUrl}/api/services/${service.id}`, {
+      headers: authHeaders,
+    });
     const detailJson = await detailRes.json();
     expect(detailJson.status).toBe("running");
     expect(detailJson.metrics.available).toBe(true);
     expect(detailJson.metrics.cpuPercent).toBe(20);
 
-    const logsRes = await fetch(`${baseUrl}/api/services/${service.id}/logs`);
+    const logsRes = await fetch(`${baseUrl}/api/services/${service.id}/logs`, {
+      headers: authHeaders,
+    });
     const logsJson = await logsRes.json();
     expect(logsJson.entries).toHaveLength(2);
     expect(logsJson.entries[0].message).toContain("Bearer [REDACTED]");
@@ -413,6 +450,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     // Health check + SSE event
     const hcRes = await fetch(`${baseUrl}/api/services/${service.id}/health-check`, {
       method: "POST",
+      headers: authHeaders,
     });
     expect(hcRes.status).toBe(200);
     const hcJson = await hcRes.json();
@@ -420,28 +458,34 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     await sse.waitForEvent("health.checked", (e) => e.data.data.serviceId === service.id);
 
     // Uptime Kuma monitors + link
-    const monitorsRes = await fetch(`${baseUrl}/api/uptime-kuma/monitors`);
+    const monitorsRes = await fetch(`${baseUrl}/api/uptime-kuma/monitors`, {
+      headers: authHeaders,
+    });
     const monitorsJson = await monitorsRes.json();
     expect(monitorsJson.monitors).toHaveLength(1);
     const monitorId = monitorsJson.monitors[0].id;
 
     const linkRes = await fetch(`${baseUrl}/api/uptime-kuma/monitors/${monitorId}/link`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ serviceId: service.id }),
     });
     expect(linkRes.status).toBe(200);
     await sse.waitForEvent("monitor.linked", (e) => e.data.data.serviceId === service.id);
 
-    const listAfterLink = await (await fetch(`${baseUrl}/api/services`)).json();
+    const listAfterLink = await (
+      await fetch(`${baseUrl}/api/services`, { headers: authHeaders })
+    ).json();
     expect(listAfterLink.services[0].uptimeKumaMonitor?.id).toBe(monitorId);
 
     // n8n workflows & redacted failed executions
-    const wfRes = await fetch(`${baseUrl}/api/n8n/workflows`);
+    const wfRes = await fetch(`${baseUrl}/api/n8n/workflows`, { headers: authHeaders });
     const wfJson = await wfRes.json();
     expect(wfJson.summary.total).toBe(1);
 
-    const failedRes = await fetch(`${baseUrl}/api/n8n/executions/failed`);
+    const failedRes = await fetch(`${baseUrl}/api/n8n/executions/failed`, {
+      headers: authHeaders,
+    });
     const failedJson = await failedRes.json();
     expect(failedJson.executions).toHaveLength(1);
     expect(failedJson.executions[0].status).toBe("error");
@@ -450,7 +494,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     // AI Assistant multi-step diagnosis + proposedOperation
     const diagRes = await fetch(`${baseUrl}/api/assistant/diagnose`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({
         query: "Why is vaultwarden failing?",
         serviceId: service.id,
@@ -469,10 +513,13 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       (e) => e.data.data.operationId === diagJson.proposedOperation.id
     );
 
-    // MCP JSON-RPC: initialize, tools/list, tools/call (list_services + request_service_operation)
+    // MCP JSON-RPC authenticated with Bearer API token
     const mcpListRes = await fetch(`${baseUrl}/api/mcp`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${mcpBearerToken}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     const mcpListJson = await mcpListRes.json();
@@ -480,7 +527,10 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
 
     const mcpOpRes = await fetch(`${baseUrl}/api/mcp`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${mcpBearerToken}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 2,
@@ -492,14 +542,14 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       }),
     });
     const mcpOpJson = await mcpOpRes.json();
-    expect(mcpOpJson.result.data.operation.actor).toBe("mcp");
+    expect(mcpOpJson.result.data.operation.actor).toBe("mcp:e2e-agent");
 
     // Confirm assistant operation -> triggers Docker mock /restart + SSE + audit trail
     const confirmRes = await fetch(
       `${baseUrl}/api/operations/${diagJson.proposedOperation.id}/confirm`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           confirmationToken: diagJson.proposedOperation.confirmationToken,
         }),
@@ -516,7 +566,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     // Create & resolve incident -> SSE events
     const incRes = await fetch(`${baseUrl}/api/incidents`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({
         serviceId: service.id,
         title: "Database pool timeout",
@@ -530,7 +580,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
 
     const resolveRes = await fetch(`${baseUrl}/api/incidents/${incident.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({
         status: "resolved",
         confirmedCause: "Connection pool saturation",
@@ -554,7 +604,11 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
     });
 
     const persistedServices = (
-      await restartedApp.inject({ method: "GET", url: "/api/services" })
+      await restartedApp.inject({
+        method: "GET",
+        url: "/api/services",
+        headers: { cookie: sessionCookie },
+      })
     ).json();
     expect(persistedServices.services).toHaveLength(1);
     expect(persistedServices.services[0].id).toBe(service.id);
@@ -564,6 +618,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       await restartedApp.inject({
         method: "GET",
         url: `/api/services/${service.id}/health-checks`,
+        headers: { cookie: sessionCookie },
       })
     ).json();
     expect(persistedChecks.history).toHaveLength(1);
@@ -572,6 +627,7 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       await restartedApp.inject({
         method: "GET",
         url: `/api/incidents?serviceId=${service.id}`,
+        headers: { cookie: sessionCookie },
       })
     ).json();
     expect(persistedIncidents).toHaveLength(1);
@@ -581,9 +637,11 @@ describe("Homelab AI Control Center Integrated End-to-End Flow", () => {
       await restartedApp.inject({
         method: "GET",
         url: `/api/audit?serviceId=${service.id}`,
+        headers: { cookie: sessionCookie },
       })
     ).json();
     expect(persistedAudit).toHaveLength(1);
     expect(persistedAudit[0].outcome).toBe("success");
+    expect(persistedAudit[0].actor).toBe("e2eadmin");
   });
 });

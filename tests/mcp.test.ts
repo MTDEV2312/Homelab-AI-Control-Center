@@ -3,7 +3,7 @@ import { buildApp } from "../src/app.ts";
 
 describe("POST /api/mcp (initialize & tools/list)", () => {
   it("handles initialize and tools/list returning read tools (list_services, get_service_status, search_logs, list_incidents) and controlled write tool (request_service_operation)", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     // 1. MCP initialize handshake
     const initRes = await app.inject({
@@ -83,6 +83,7 @@ describe("POST /api/mcp (initialize & tools/list)", () => {
 describe("POST /api/mcp (tools/call read tools)", () => {
   it("executes read tools (list_services, get_service_status, search_logs with redaction, and list_incidents with filters) using shared services", async () => {
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";
@@ -224,6 +225,7 @@ describe("POST /api/mcp (tools/call request_service_operation)", () => {
     const executedActions: string[] = [];
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";

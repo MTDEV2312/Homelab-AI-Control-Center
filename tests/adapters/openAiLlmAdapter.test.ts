@@ -66,6 +66,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       llmProvider: new OpenAiLlmAdapter({
         baseUrl,
         model: "llama3.2",
@@ -132,6 +133,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       llmProvider: new OpenAiLlmAdapter({
         baseUrl: `${baseUrl}/v1`,
         model: "qwen2.5",
@@ -170,7 +172,7 @@ describe("OpenAiLlmAdapter", () => {
     });
     expect(placeholderAdapters.llmProvider).toBeUndefined();
 
-    const unconfiguredApp = buildApp(placeholderAdapters);
+    const unconfiguredApp = buildApp({ ...placeholderAdapters, authEnabled: false });
     try {
       const unconfiguredRes = await unconfiguredApp.inject({
         method: "POST",
@@ -230,7 +232,7 @@ describe("OpenAiLlmAdapter", () => {
     });
     expect(adapters.llmProvider).toBeDefined();
 
-    const app = buildApp(adapters);
+    const app = buildApp({ ...adapters, authEnabled: false });
     try {
       const response = await app.inject({
         method: "POST",
@@ -291,6 +293,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";
@@ -384,6 +387,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "unhealthy";
@@ -474,6 +478,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";
@@ -535,6 +540,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
     });
 
@@ -582,6 +588,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       llmProvider: new OpenAiLlmAdapter({
         baseUrl,
         model: "llama3.2",
@@ -622,6 +629,7 @@ describe("OpenAiLlmAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       llmProvider: new OpenAiLlmAdapter({ baseUrl, model: "llama3.2" }),
     });
 

@@ -3,7 +3,7 @@ import { buildApp } from "../src/app.ts";
 
 describe("POST /api/incidents", () => {
   it("creates open incident linked to service with severity, timestamps, hypotheses, and evidence", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     const srvRes = await app.inject({
       method: "POST",
@@ -59,7 +59,7 @@ describe("POST /api/incidents", () => {
 
 describe("GET /api/incidents", () => {
   it("lists incidents with optional serviceId and status filtering", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     const s1Res = await app.inject({
       method: "POST",
@@ -134,7 +134,7 @@ describe("GET /api/incidents", () => {
 
 describe("PATCH /api/incidents/:id", () => {
   it("updates incident status, records confirmed root cause distinct from hypotheses, and sets resolvedAt timestamp on resolution", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     const srvRes = await app.inject({
       method: "POST",

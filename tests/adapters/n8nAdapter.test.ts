@@ -65,6 +65,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
     });
 
@@ -106,7 +107,7 @@ describe("N8nAdapter", () => {
     });
     expect(placeholderAdapters.n8nClient).toBeUndefined();
 
-    const placeholderApp = buildApp(placeholderAdapters);
+    const placeholderApp = buildApp({ ...placeholderAdapters, authEnabled: false });
     try {
       const res = await placeholderApp.inject({
         method: "GET",
@@ -163,7 +164,7 @@ describe("N8nAdapter", () => {
     });
     expect(adapters.n8nClient).toBeDefined();
 
-    const app = buildApp(adapters);
+    const app = buildApp({ ...adapters, authEnabled: false });
     try {
       const response = await app.inject({
         method: "GET",
@@ -243,6 +244,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
     });
 
@@ -327,6 +329,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
     });
 
@@ -405,6 +408,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
     });
 
@@ -447,6 +451,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
     });
 
@@ -488,6 +493,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       dockerClient: {
         async getContainerStatus() {
           return "running";
@@ -579,6 +585,7 @@ describe("N8nAdapter", () => {
     });
 
     const app = buildApp({
+      authEnabled: false,
       n8nClient: new N8nAdapter({ baseUrl, apiKey: "test-n8n-key" }),
     });
 

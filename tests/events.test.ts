@@ -110,7 +110,7 @@ describe("Real-time SSE & Health Endpoints", () => {
   });
 
   it("GET /api/health reports status ok and active SSE client count", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
     cleanups.push(() => app.close());
 
     const res = await app.inject({ method: "GET", url: "/api/health" });
@@ -122,7 +122,7 @@ describe("Real-time SSE & Health Endpoints", () => {
   });
 
   it("streams real-time events over GET /api/events and closes cleanly on app shutdown", async () => {
-    const app = buildApp({ sseHeartbeatMs: 60000 });
+    const app = buildApp({ authEnabled: false, sseHeartbeatMs: 60000  });
     await app.listen({ port: 0, host: "127.0.0.1" });
     const port = (app.server.address() as AddressInfo).port;
     const baseUrl = `http://127.0.0.1:${port}`;
@@ -197,7 +197,7 @@ describe("Real-time SSE & Health Endpoints", () => {
   });
 
   it("filters SSE stream events by ?serviceId= query parameter", async () => {
-    const app = buildApp({ sseHeartbeatMs: 60000 });
+    const app = buildApp({ authEnabled: false, sseHeartbeatMs: 60000  });
     await app.listen({ port: 0, host: "127.0.0.1" });
     cleanups.push(() => app.close());
     const port = (app.server.address() as AddressInfo).port;
@@ -252,7 +252,7 @@ describe("Real-time SSE & Health Endpoints", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockDocker, sseHeartbeatMs: 60000 });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker, sseHeartbeatMs: 60000  });
     await app.listen({ port: 0, host: "127.0.0.1" });
     cleanups.push(() => app.close());
     const port = (app.server.address() as AddressInfo).port;

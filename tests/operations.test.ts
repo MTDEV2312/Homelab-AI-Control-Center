@@ -3,7 +3,7 @@ import { buildApp } from "../src/app.ts";
 
 describe("POST /api/operations/request", () => {
   it("creates pending operation with assigned risk level (L2 start/restart, L3 stop)", async () => {
-    const app = buildApp();
+    const app = buildApp({ authEnabled: false });
 
     const srvRes = await app.inject({
       method: "POST",
@@ -68,7 +68,7 @@ describe("POST /api/operations/:id/confirm", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const srvRes = await app.inject({
       method: "POST",
@@ -123,7 +123,7 @@ describe("POST /api/operations/:id/confirm", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const srvRes = await app.inject({
       method: "POST",
@@ -196,7 +196,7 @@ describe("GET /api/audit", () => {
       executeContainerAction: async () => {},
     };
 
-    const app = buildApp({ dockerClient: mockDocker });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker  });
 
     const s1Res = await app.inject({
       method: "POST",

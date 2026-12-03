@@ -38,7 +38,7 @@ describe("POST /api/assistant/diagnose", () => {
       }),
     };
 
-    const app = buildApp({ dockerClient: mockDocker, llmProvider: mockLlm });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker, llmProvider: mockLlm  });
 
     const regRes = await app.inject({
       method: "POST",
@@ -114,7 +114,7 @@ describe("POST /api/assistant/diagnose", () => {
       ],
     };
 
-    const app = buildApp({ dockerClient: mockDocker, llmProvider: mockLlm });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker, llmProvider: mockLlm  });
 
     const regRes = await app.inject({
       method: "POST",
@@ -151,7 +151,7 @@ describe("POST /api/assistant/diagnose", () => {
 
   it("returns 503 error when LLM provider is unavailable or fails", async () => {
     // Subcase 1: Provider not configured
-    const appWithoutLlm = buildApp();
+    const appWithoutLlm = buildApp({ authEnabled: false });
     const resNoLlm = await appWithoutLlm.inject({
       method: "POST",
       url: "/api/assistant/diagnose",
@@ -166,7 +166,7 @@ describe("POST /api/assistant/diagnose", () => {
         throw new Error("Connection refused to Ollama service on port 11434");
       },
     };
-    const appWithFailingLlm = buildApp({ llmProvider: failingLlm });
+    const appWithFailingLlm = buildApp({ authEnabled: false, llmProvider: failingLlm  });
     const resFailedLlm = await appWithFailingLlm.inject({
       method: "POST",
       url: "/api/assistant/diagnose",
@@ -291,7 +291,7 @@ describe("AssistantService unit", () => {
       },
     };
 
-    const app = buildApp({ dockerClient: mockDocker, llmProvider: mockLlm });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker, llmProvider: mockLlm  });
 
     const regRes = await app.inject({
       method: "POST",
@@ -351,7 +351,7 @@ describe("AssistantService unit", () => {
       executeContainerAction: async () => {},
     };
 
-    const app = buildApp({ dockerClient: mockDocker, llmProvider: mockLlm });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker, llmProvider: mockLlm  });
 
     const regRes = await app.inject({
       method: "POST",
@@ -408,7 +408,7 @@ describe("AssistantService unit", () => {
       executeContainerAction: async () => {},
     };
 
-    const app = buildApp({ dockerClient: mockDocker, llmProvider: mockLlm });
+    const app = buildApp({ authEnabled: false, dockerClient: mockDocker, llmProvider: mockLlm  });
 
     const regRes = await app.inject({
       method: "POST",
