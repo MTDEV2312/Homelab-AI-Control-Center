@@ -186,6 +186,10 @@ export class OperationService {
     return all;
   }
 
+  getPendingOperation(id: string): PendingOperation | undefined {
+    return this.pendingOperations.get(id);
+  }
+
   getAuditLog(options?: { serviceId?: string }): AuditEntry[] {
     if (this.repository) {
       return this.repository.listAuditEntries(options);

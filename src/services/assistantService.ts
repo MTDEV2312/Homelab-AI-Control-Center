@@ -1,6 +1,7 @@
 import type { ToolService } from "./toolService.ts";
 import type { OperationService } from "./operationService.ts";
 import { redactLogMessage } from "./serviceManager.ts";
+import { actorNameFromPrincipal, canRequestRiskLevel } from "./authz.ts";
 import type {
   LlmProvider,
   DiagnosticRequest,
@@ -8,7 +9,7 @@ import type {
   ToolCallTrace,
   StructuredDiagnosis,
 } from "../interfaces/assistant.ts";
-import type { PendingOperation } from "../interfaces/operation.ts";
+import type { PendingOperation, RiskLevel } from "../interfaces/operation.ts";
 
 export interface AssistantServiceOptions {
   toolService: ToolService;
@@ -124,15 +125,33 @@ export class AssistantService {
       if (output.proposedAction && this.operationService) {
         const targetServiceId = output.proposedAction.serviceId || request.serviceId;
         if (targetServiceId) {
-          const res = await this.operationService.requestOperation({
-            serviceId: targetServiceId,
-            action: output.proposedAction.action,
-            actor: "assistant",
-          });
-          if ("operation" in res) {
-            proposedOperation = res.operation;
+          const action = output.proposedAction.action;
+          const riskLevel: RiskLevel = action === "stop" ? "L3" : "L2";
+          if (request.principal && !canRequestRiskLevel(request.principal, riskLevel)) {
+            const actorRoleOrScope =
+              request.principal.kind === "user"
+                ? request.principal.role
+                : request.principal.scope;
+            proposalRejectionReason = `Role ${actorRoleOrScope} is not permitted to request ${riskLevel} action ${action}`;
+            this.operationService.recordAudit({
+              actor: actorNameFromPrincipal(request.principal, "assistant"),
+              action,
+              riskLevel,
+              serviceId: targetServiceId,
+              outcome: "rejected",
+              details: proposalRejectionReason,
+            });
           } else {
-            proposalRejectionReason = res.error;
+            const res = await this.operationService.requestOperation({
+              serviceId: targetServiceId,
+              action,
+              actor: "assistant",
+            });
+            if ("operation" in res) {
+              proposedOperation = res.operation;
+            } else {
+              proposalRejectionReason = res.error;
+            }
           }
         }
       }

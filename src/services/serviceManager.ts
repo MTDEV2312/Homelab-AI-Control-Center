@@ -47,6 +47,7 @@ export interface ServiceDetailResult extends Service {
 export function redactLogMessage(message: string): string {
   return message
     .replace(/(Bearer\s+)[^\s]+/gi, "$1[REDACTED]")
+    .replace(/\bhacc_[a-zA-Z0-9_-]+/g, "[REDACTED]")
     .replace(/(password=)[^&\s]+/gi, "$1[REDACTED]")
     .replace(/(api_key=)[^&\s]+/gi, "$1[REDACTED]")
     .replace(/(token=)[^&\s]+/gi, "$1[REDACTED]");

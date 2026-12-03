@@ -1,5 +1,12 @@
 import type { ToolDefinition } from "../interfaces/tool.ts";
 import type { JsonRpcRequest, JsonRpcResponse } from "../interfaces/mcp.ts";
+import type { AuthPrincipal } from "../interfaces/auth.ts";
+import type { RiskLevel } from "../interfaces/operation.ts";
+import {
+  actorNameFromPrincipal,
+  canProposeViaMcp,
+  canRequestRiskLevel,
+} from "./authz.ts";
 import type { ToolService } from "./toolService.ts";
 import type { IncidentService } from "./incidentService.ts";
 import type { OperationService } from "./operationService.ts";
@@ -62,11 +69,18 @@ export class McpService {
     this.operationService = options.operationService;
   }
 
-  getMcpTools(): ToolDefinition[] {
-    return [...this.toolService.getTools(), ...MCP_EXTRA_TOOLS];
+  getMcpTools(principal?: AuthPrincipal | null): ToolDefinition[] {
+    const allTools = [...this.toolService.getTools(), ...MCP_EXTRA_TOOLS];
+    if (principal && !canProposeViaMcp(principal)) {
+      return allTools.filter((tool) => tool.readOnly);
+    }
+    return allTools;
   }
 
-  async handleRpc(request: JsonRpcRequest): Promise<JsonRpcResponse> {
+  async handleRpc(
+    request: JsonRpcRequest,
+    principal?: AuthPrincipal | null
+  ): Promise<JsonRpcResponse> {
     const id = request.id ?? null;
 
     if (request.method === "initialize") {
@@ -91,7 +105,7 @@ export class McpService {
         jsonrpc: "2.0",
         id,
         result: {
-          tools: this.getMcpTools(),
+          tools: this.getMcpTools(principal),
         },
       };
     }
@@ -135,10 +149,42 @@ export class McpService {
           if (!args.service_id || !args.action) {
             throw new Error("Missing required parameters: service_id and action");
           }
+
+          const actor = actorNameFromPrincipal(principal, "mcp");
+          if (principal) {
+            const action = String(args.action);
+            const isValidAction = action === "start" || action === "stop" || action === "restart";
+            const riskLevel: RiskLevel = action === "stop" ? "L3" : "L2";
+            const allowed =
+              canProposeViaMcp(principal) &&
+              (principal.kind !== "user" || canRequestRiskLevel(principal, riskLevel));
+
+            if (!allowed) {
+              if (isValidAction) {
+                this.operationService.recordAudit({
+                  actor,
+                  action,
+                  riskLevel,
+                  serviceId: String(args.service_id),
+                  outcome: "rejected",
+                  details: "Forbidden: insufficient scope or role to request operation",
+                });
+              }
+              return {
+                jsonrpc: "2.0",
+                id,
+                error: {
+                  code: -32003,
+                  message: "Forbidden: insufficient scope or role to request operation",
+                },
+              };
+            }
+          }
+
           const opResult = await this.operationService.requestOperation({
             serviceId: args.service_id,
             action: args.action,
-            actor: "mcp",
+            actor,
           });
           if ("error" in opResult) {
             throw new Error(opResult.error);

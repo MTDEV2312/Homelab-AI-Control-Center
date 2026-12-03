@@ -16,6 +16,6 @@ export function registerMcpRoutes(
   });
 
   app.post<{ Body: JsonRpcRequest }>("/api/mcp", async (request) => {
-    return mcpService.handleRpc(request.body);
+    return mcpService.handleRpc(request.body, request.authPrincipal);
   });
 }

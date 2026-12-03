@@ -22,6 +22,7 @@ export function registerAssistantRoutes(
       const response = await assistantService.diagnose({
         query: body.query,
         serviceId: body.serviceId,
+        principal: request.authPrincipal,
       });
 
       return reply.status(200).send(response);

@@ -1,5 +1,6 @@
 import type { ToolDefinition } from "./tool.ts";
 import type { OperationAction, PendingOperation } from "./operation.ts";
+import type { AuthPrincipal } from "./auth.ts";
 
 export interface ToolCallProposal {
   tool: string;
@@ -44,6 +45,7 @@ export interface LlmProvider {
 export interface DiagnosticRequest {
   query: string;
   serviceId?: string;
+  principal?: AuthPrincipal | null;
 }
 
 export interface DiagnosticResponse {

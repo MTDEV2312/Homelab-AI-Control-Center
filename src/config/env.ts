@@ -71,5 +71,23 @@ export function createAdaptersFromEnv(env: NodeJS.ProcessEnv = process.env): App
     });
   }
 
+  const adminUsername = getConfiguredValue(env.AUTH_ADMIN_USERNAME);
+  const adminPassword = getConfiguredValue(env.AUTH_ADMIN_PASSWORD);
+  if (adminUsername && adminPassword) {
+    options.bootstrapAdmin = {
+      username: adminUsername,
+      password: adminPassword,
+    };
+  }
+
+  const ttlHours = Number(env.AUTH_SESSION_TTL_HOURS);
+  if (!Number.isNaN(ttlHours) && ttlHours > 0) {
+    options.sessionTtlHours = ttlHours;
+  }
+
+  if (env.AUTH_COOKIE_SECURE?.trim().toLowerCase() === "true") {
+    options.cookieSecure = true;
+  }
+
   return options;
 }
