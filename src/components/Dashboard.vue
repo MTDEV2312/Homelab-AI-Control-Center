@@ -25,6 +25,26 @@
           >
             {{ webmcpStatus?.supported ? `WebMCP Active (${webmcpStatus.registeredCount} tools)` : 'WebMCP Unavailable' }}
           </span>
+          <template v-if="currentUser">
+            <span class="user-badge">
+              {{ currentUser.username }} · {{ currentUser.role }}
+            </span>
+            <button
+              v-if="currentUser.role === 'admin'"
+              type="button"
+              class="access-control-btn"
+              @click="emit('openAccessControl')"
+            >
+              Access Control
+            </button>
+            <button
+              type="button"
+              class="logout-btn"
+              @click="emit('logout')"
+            >
+              Sign Out
+            </button>
+          </template>
         </div>
       </div>
       <div v-if="integrationStatus.docker === 'unavailable'" class="banner warning">
@@ -44,7 +64,7 @@
       <div class="card">Unhealthy: {{ summary.unhealthy }}</div>
     </section>
 
-    <section class="service-registration">
+    <section v-if="!currentUser || currentUser.role === 'admin'" class="service-registration">
       <form @submit.prevent="handleSubmit">
         <input v-model="form.name" name="name" placeholder="Service Name" required />
         <input v-model="form.externalId" name="externalId" placeholder="Container ID / Name" required />
@@ -135,6 +155,7 @@
         :audit-log="auditLog"
         :is-loading="operationsLoading"
         :error="operationsError"
+        :user-role="currentUser?.role"
         @request-action="(a, id) => emit('requestAction', a, id)"
         @confirm-operation="(id, t) => emit('confirmOperation', id, t)"
         @cancel-operation="() => emit('cancelOperation')"
@@ -179,6 +200,7 @@ import type { Incident, CreateIncidentInput, UpdateIncidentInput } from "../inte
 import type { UptimeKumaMonitor } from "../interfaces/uptimeKuma.ts";
 import type { N8nWorkflow, N8nExecution, N8nFailedExecutionFilter } from "../interfaces/n8n.ts";
 import type { McpServerStatus } from "../interfaces/mcp.ts";
+import type { PublicUser } from "../interfaces/auth.ts";
 
 export interface ServiceItem {
   id: string;
@@ -237,6 +259,7 @@ const props = withDefaults(
     n8nSummary?: { total: number; active: number; failedExecutions: number };
     n8nWorkflows?: N8nWorkflow[];
     n8nFailedExecutions?: N8nExecution[];
+    currentUser?: PublicUser | null;
   }>(),
   {
     summary: () => ({ total: 0, online: 0, unhealthy: 0 }),
@@ -260,6 +283,7 @@ const props = withDefaults(
     n8nSummary: () => ({ total: 0, active: 0, failedExecutions: 0 }),
     n8nWorkflows: () => [],
     n8nFailedExecutions: () => [],
+    currentUser: null,
   }
 );
 
@@ -277,6 +301,8 @@ const emit = defineEmits<{
   (e: "updateIncident", id: string, input: UpdateIncidentInput): void;
   (e: "linkMonitor", monitorId: string, serviceId: string): void;
   (e: "filterFailedExecutions", filter: N8nFailedExecutionFilter): void;
+  (e: "logout"): void;
+  (e: "openAccessControl"): void;
 }>();
 
 const form = ref({

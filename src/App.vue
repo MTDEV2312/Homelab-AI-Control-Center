@@ -1,41 +1,75 @@
 <template>
   <main class="container">
-    <Dashboard
-      :summary="data.summary"
-      :integration-status="data.integrationStatus"
-      :services="data.services"
-      :logs="activeLogs"
-      :logs-streaming="logsStreaming"
-      :health-history="activeHealthHistory"
-      :sse-status="sseStatus"
-      :webmcp-status="webmcpStatus"
-      :mcp-server-status="mcpServerStatus"
-      :assistant-response="assistantResponse"
-      :assistant-loading="assistantLoading"
-      :assistant-error="assistantError"
-      :pending-operation="pendingOperation"
-      :audit-log="activeAuditLog"
-      :operations-loading="operationsLoading"
-      :operations-error="operationsError"
-      :incidents="activeIncidents"
-      :uptime-kuma-monitors="uptimeKumaMonitors"
-      :n8n-summary="n8nSummary"
-      :n8n-workflows="n8nWorkflows"
-      :n8n-failed-executions="n8nFailedExecutions"
-      @register-service="handleRegister"
-      @select-service="handleSelectService"
-      @deselect-service="handleDeselectService"
-      @filter-logs="handleFilterLogs"
-      @run-health-check="handleRunHealthCheck"
-      @ask-ai-assistant="handleAskAiAssistant"
-      @request-action="handleRequestAction"
-      @confirm-operation="handleConfirmOperation"
-      @cancel-operation="handleCancelOperation"
-      @create-incident="handleCreateIncident"
-      @update-incident="handleUpdateIncident"
-      @link-monitor="handleLinkMonitor"
-      @filter-failed-executions="handleFilterFailedExecutions"
+    <div v-if="authState === 'loading'" class="auth-loading" role="status">
+      Checking authentication...
+    </div>
+
+    <AuthGate
+      v-else-if="authState === 'setup' || authState === 'login'"
+      :mode="authState"
+      :loading="authLoading"
+      :error="authError"
+      @submit="handleAuthSubmit"
     />
+
+    <template v-else>
+      <AccessControlPanel
+        v-if="showAccessControl && currentUser?.role === 'admin'"
+        :users="users"
+        :tokens="apiTokens"
+        :current-user-id="currentUser.id"
+        :newly-created-token="newlyCreatedToken"
+        :loading="accessLoading"
+        :error="accessError"
+        @create-user="handleCreateUser"
+        @update-user="handleUpdateUser"
+        @delete-user="handleDeleteUser"
+        @create-token="handleCreateToken"
+        @revoke-token="handleRevokeToken"
+        @dismiss-token="newlyCreatedToken = null"
+        @close="showAccessControl = false"
+      />
+
+      <Dashboard
+        :summary="data.summary"
+        :integration-status="data.integrationStatus"
+        :services="data.services"
+        :logs="activeLogs"
+        :logs-streaming="logsStreaming"
+        :health-history="activeHealthHistory"
+        :sse-status="sseStatus"
+        :webmcp-status="webmcpStatus"
+        :mcp-server-status="mcpServerStatus"
+        :assistant-response="assistantResponse"
+        :assistant-loading="assistantLoading"
+        :assistant-error="assistantError"
+        :pending-operation="pendingOperation"
+        :audit-log="activeAuditLog"
+        :operations-loading="operationsLoading"
+        :operations-error="operationsError"
+        :incidents="activeIncidents"
+        :uptime-kuma-monitors="uptimeKumaMonitors"
+        :n8n-summary="n8nSummary"
+        :n8n-workflows="n8nWorkflows"
+        :n8n-failed-executions="n8nFailedExecutions"
+        :current-user="currentUser"
+        @register-service="handleRegister"
+        @select-service="handleSelectService"
+        @deselect-service="handleDeselectService"
+        @filter-logs="handleFilterLogs"
+        @run-health-check="handleRunHealthCheck"
+        @ask-ai-assistant="handleAskAiAssistant"
+        @request-action="handleRequestAction"
+        @confirm-operation="handleConfirmOperation"
+        @cancel-operation="handleCancelOperation"
+        @create-incident="handleCreateIncident"
+        @update-incident="handleUpdateIncident"
+        @link-monitor="handleLinkMonitor"
+        @filter-failed-executions="handleFilterFailedExecutions"
+        @logout="handleLogout"
+        @open-access-control="handleOpenAccessControl"
+      />
+    </template>
   </main>
 </template>
 
@@ -47,6 +81,8 @@ import Dashboard, {
   type WebMcpStatus,
   type SseConnectionStatus,
 } from "./components/Dashboard.vue";
+import AuthGate from "./components/AuthGate.vue";
+import AccessControlPanel from "./components/AccessControlPanel.vue";
 import { registerWebMcpTools } from "./services/webmcp.ts";
 import type { LogEntry, LogLevel, HealthCheckResult } from "./interfaces/service.ts";
 import type { DiagnosticResponse } from "./interfaces/assistant.ts";
@@ -55,6 +91,25 @@ import type { Incident, CreateIncidentInput, UpdateIncidentInput } from "./inter
 import type { UptimeKumaMonitor } from "./interfaces/uptimeKuma.ts";
 import type { N8nWorkflow, N8nExecution, N8nFailedExecutionFilter } from "./interfaces/n8n.ts";
 import type { McpServerStatus } from "./interfaces/mcp.ts";
+import type {
+  ApiTokenScope,
+  AuthStatusResponse,
+  PublicApiToken,
+  PublicUser,
+  UserRole,
+} from "./interfaces/auth.ts";
+
+const authState = ref<"loading" | "setup" | "login" | "authenticated">("loading");
+const currentUser = ref<PublicUser | null>(null);
+const authLoading = ref(false);
+const authError = ref<string | null>(null);
+
+const showAccessControl = ref(false);
+const users = ref<PublicUser[]>([]);
+const apiTokens = ref<PublicApiToken[]>([]);
+const newlyCreatedToken = ref<string | null>(null);
+const accessLoading = ref(false);
+const accessError = ref<string | null>(null);
 
 const data = ref<{
   summary: Summary;
@@ -102,11 +157,241 @@ const n8nSummary = ref<{ total: number; active: number; failedExecutions: number
 const n8nWorkflows = ref<N8nWorkflow[]>([]);
 const n8nFailedExecutions = ref<N8nExecution[]>([]);
 
+async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, init);
+  if (res.status === 401 && authState.value === "authenticated") {
+    handleUnauthorized();
+  }
+  return res;
+}
+
+function resetWorkspaceState() {
+  disconnectLogStream();
+  eventSource?.close();
+  eventSource = null;
+  sseStatus.value = "disconnected";
+  currentSelectedId.value = null;
+  activeLogs.value = [];
+  activeHealthHistory.value = [];
+  activeAuditLog.value = [];
+  pendingOperation.value = null;
+  activeIncidents.value = [];
+  data.value = {
+    summary: { total: 0, online: 0, unhealthy: 0 },
+    integrationStatus: { docker: "available" },
+    services: [],
+  };
+  showAccessControl.value = false;
+  users.value = [];
+  apiTokens.value = [];
+  newlyCreatedToken.value = null;
+}
+
+function handleUnauthorized(message = "Session expired. Please sign in again.") {
+  resetWorkspaceState();
+  currentUser.value = null;
+  authState.value = "login";
+  authError.value = message;
+}
+
+function startAuthenticatedSession(user: PublicUser) {
+  currentUser.value = user;
+  authState.value = "authenticated";
+  authError.value = null;
+  loadServices();
+  fetchUptimeKumaMonitors();
+  fetchN8nData();
+  fetchMcpServerStatus();
+  initWebMcp();
+  connectSse();
+}
+
+async function checkAuthStatus() {
+  try {
+    const res = await fetch("/api/auth/status");
+    if (!res.ok) {
+      authState.value = "login";
+      return;
+    }
+    const status = (await res.json()) as AuthStatusResponse;
+    if (status.authenticated && status.user) {
+      startAuthenticatedSession(status.user);
+    } else {
+      authState.value = status.initialized ? "login" : "setup";
+    }
+  } catch {
+    authState.value = "login";
+  }
+}
+
+async function handleAuthSubmit(payload: { username: string; password: string }) {
+  authLoading.value = true;
+  authError.value = null;
+  try {
+    const endpoint = authState.value === "setup" ? "/api/auth/setup" : "/api/auth/login";
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body.error || "Authentication failed");
+    }
+    startAuthenticatedSession(body.user as PublicUser);
+  } catch (err: any) {
+    authError.value = err?.message || "Authentication failed";
+  } finally {
+    authLoading.value = false;
+  }
+}
+
+async function handleLogout() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // Ignore logout transport failures
+  }
+  resetWorkspaceState();
+  currentUser.value = null;
+  authState.value = "login";
+  authError.value = null;
+}
+
+async function loadAccessControlData() {
+  accessLoading.value = true;
+  accessError.value = null;
+  try {
+    const [usersRes, tokensRes] = await Promise.all([
+      apiFetch("/api/auth/users"),
+      apiFetch("/api/auth/tokens"),
+    ]);
+    if (usersRes.ok) {
+      users.value = await usersRes.json();
+    }
+    if (tokensRes.ok) {
+      apiTokens.value = await tokensRes.json();
+    }
+  } catch (err: any) {
+    accessError.value = err?.message || "Failed to load access control data";
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
+async function handleOpenAccessControl() {
+  showAccessControl.value = !showAccessControl.value;
+  if (showAccessControl.value) {
+    await loadAccessControlData();
+  }
+}
+
+async function handleCreateUser(payload: { username: string; password: string; role: UserRole }) {
+  accessLoading.value = true;
+  accessError.value = null;
+  try {
+    const res = await apiFetch("/api/auth/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body.error || "Failed to create user");
+    }
+    await loadAccessControlData();
+  } catch (err: any) {
+    accessError.value = err?.message || "Failed to create user";
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
+async function handleUpdateUser(
+  id: string,
+  payload: { role?: UserRole; disabled?: boolean }
+) {
+  accessLoading.value = true;
+  accessError.value = null;
+  try {
+    const res = await apiFetch(`/api/auth/users/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body.error || "Failed to update user");
+    }
+    await loadAccessControlData();
+  } catch (err: any) {
+    accessError.value = err?.message || "Failed to update user";
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
+async function handleDeleteUser(id: string) {
+  accessLoading.value = true;
+  accessError.value = null;
+  try {
+    const res = await apiFetch(`/api/auth/users/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const body = await res.json();
+      throw new Error(body.error || "Failed to delete user");
+    }
+    await loadAccessControlData();
+  } catch (err: any) {
+    accessError.value = err?.message || "Failed to delete user";
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
+async function handleCreateToken(payload: { name: string; scope: ApiTokenScope }) {
+  accessLoading.value = true;
+  accessError.value = null;
+  try {
+    const res = await apiFetch("/api/auth/tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body.error || "Failed to create token");
+    }
+    newlyCreatedToken.value = body.plaintextToken;
+    await loadAccessControlData();
+  } catch (err: any) {
+    accessError.value = err?.message || "Failed to create token";
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
+async function handleRevokeToken(id: string) {
+  accessLoading.value = true;
+  accessError.value = null;
+  try {
+    const res = await apiFetch(`/api/auth/tokens/${id}`, { method: "DELETE" });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body.error || "Failed to revoke token");
+    }
+    await loadAccessControlData();
+  } catch (err: any) {
+    accessError.value = err?.message || "Failed to revoke token";
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
 async function fetchN8nData() {
   try {
     const [wfRes, execRes] = await Promise.all([
-      fetch("/api/n8n/workflows"),
-      fetch("/api/n8n/executions/failed"),
+      apiFetch("/api/n8n/workflows"),
+      apiFetch("/api/n8n/executions/failed"),
     ]);
     if (wfRes.ok) {
       const wfPayload = await wfRes.json();
@@ -129,7 +414,7 @@ async function handleFilterFailedExecutions(filter: N8nFailedExecutionFilter) {
     if (filter.since) params.append("since", filter.since);
 
     const query = params.toString();
-    const res = await fetch(`/api/n8n/executions/failed${query ? `?${query}` : ""}`);
+    const res = await apiFetch(`/api/n8n/executions/failed${query ? `?${query}` : ""}`);
     if (res.ok) {
       const payload = await res.json();
       n8nFailedExecutions.value = payload.executions || [];
@@ -141,7 +426,7 @@ async function handleFilterFailedExecutions(filter: N8nFailedExecutionFilter) {
 
 async function fetchMcpServerStatus() {
   try {
-    const res = await fetch("/api/mcp/status");
+    const res = await apiFetch("/api/mcp/status");
     if (res.ok) {
       mcpServerStatus.value = await res.json();
     }
@@ -152,7 +437,7 @@ async function fetchMcpServerStatus() {
 
 async function fetchPendingOperations(serviceId: string) {
   try {
-    const res = await fetch(`/api/operations/pending?serviceId=${serviceId}`);
+    const res = await apiFetch(`/api/operations/pending?serviceId=${serviceId}`);
     if (res.ok) {
       const pending: PendingOperation[] = await res.json();
       pendingOperation.value = pending[0] ?? null;
@@ -164,7 +449,7 @@ async function fetchPendingOperations(serviceId: string) {
 
 async function fetchUptimeKumaMonitors() {
   try {
-    const res = await fetch("/api/uptime-kuma/monitors");
+    const res = await apiFetch("/api/uptime-kuma/monitors");
     if (res.ok) {
       const payload = await res.json();
       uptimeKumaMonitors.value = payload.monitors || [];
@@ -176,7 +461,7 @@ async function fetchUptimeKumaMonitors() {
 
 async function handleLinkMonitor(monitorId: string, serviceId: string) {
   try {
-    const res = await fetch(`/api/uptime-kuma/monitors/${monitorId}/link`, {
+    const res = await apiFetch(`/api/uptime-kuma/monitors/${monitorId}/link`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ serviceId }),
@@ -193,7 +478,7 @@ async function handleLinkMonitor(monitorId: string, serviceId: string) {
 async function fetchIncidents(serviceId?: string) {
   try {
     const url = serviceId ? `/api/incidents?serviceId=${serviceId}` : "/api/incidents";
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (res.ok) {
       activeIncidents.value = await res.json();
     }
@@ -204,7 +489,7 @@ async function fetchIncidents(serviceId?: string) {
 
 async function handleCreateIncident(input: CreateIncidentInput) {
   try {
-    const res = await fetch("/api/incidents", {
+    const res = await apiFetch("/api/incidents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
@@ -219,7 +504,7 @@ async function handleCreateIncident(input: CreateIncidentInput) {
 
 async function handleUpdateIncident(id: string, input: UpdateIncidentInput) {
   try {
-    const res = await fetch(`/api/incidents/${id}`, {
+    const res = await apiFetch(`/api/incidents/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
@@ -239,7 +524,7 @@ async function handleUpdateIncident(id: string, input: UpdateIncidentInput) {
 async function fetchAuditLog(serviceId?: string) {
   try {
     const url = serviceId ? `/api/audit?serviceId=${serviceId}` : "/api/audit";
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (res.ok) {
       activeAuditLog.value = await res.json();
     }
@@ -252,7 +537,7 @@ async function handleRequestAction(action: OperationAction, serviceId: string) {
   operationsLoading.value = true;
   operationsError.value = null;
   try {
-    const res = await fetch("/api/operations/request", {
+    const res = await apiFetch("/api/operations/request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ serviceId, action }),
@@ -273,7 +558,7 @@ async function handleConfirmOperation(operationId: string, confirmationToken: st
   operationsLoading.value = true;
   operationsError.value = null;
   try {
-    const res = await fetch(`/api/operations/${operationId}/confirm`, {
+    const res = await apiFetch(`/api/operations/${operationId}/confirm`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ confirmationToken }),
@@ -308,7 +593,7 @@ async function handleAskAiAssistant(query: string, serviceId?: string) {
   assistantLoading.value = true;
   assistantError.value = null;
   try {
-    const res = await fetch("/api/assistant/diagnose", {
+    const res = await apiFetch("/api/assistant/diagnose", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query, serviceId }),
@@ -327,7 +612,7 @@ async function handleAskAiAssistant(query: string, serviceId?: string) {
 
 async function initWebMcp() {
   try {
-    const res = await fetch("/api/tools");
+    const res = await apiFetch("/api/tools");
     if (res.ok) {
       const { tools } = await res.json();
       const result = await registerWebMcpTools({ tools });
@@ -355,7 +640,7 @@ async function initWebMcp() {
 
 async function loadServices() {
   try {
-    const res = await fetch("/api/services");
+    const res = await apiFetch("/api/services");
     if (res.ok) {
       const nextData = await res.json();
       if (currentSelectedId.value) {
@@ -380,7 +665,7 @@ async function loadServices() {
 
 async function refreshSelectedServiceDetail(serviceId: string): Promise<ServiceItem | null> {
   try {
-    const res = await fetch(`/api/services/${serviceId}`);
+    const res = await apiFetch(`/api/services/${serviceId}`);
     if (res.ok) {
       const detailed = (await res.json()) as ServiceItem;
       const idx = data.value.services.findIndex((s) => s.id === serviceId);
@@ -439,7 +724,7 @@ function schedulePostOperationRefresh(serviceId: string) {
 
 async function handleRegister(payload: { name: string; externalId: string; integration: string }) {
   try {
-    const res = await fetch("/api/services", {
+    const res = await apiFetch("/api/services", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -475,7 +760,7 @@ function handleDeselectService() {
 
 async function fetchHealthHistory(serviceId: string) {
   try {
-    const res = await fetch(`/api/services/${serviceId}/health-checks`);
+    const res = await apiFetch(`/api/services/${serviceId}/health-checks`);
     if (res.ok) {
       const histData = await res.json();
       activeHealthHistory.value = histData.history || [];
@@ -487,7 +772,7 @@ async function fetchHealthHistory(serviceId: string) {
 
 async function handleRunHealthCheck(serviceId: string) {
   try {
-    const res = await fetch(`/api/services/${serviceId}/health-check`, {
+    const res = await apiFetch(`/api/services/${serviceId}/health-check`, {
       method: "POST",
     });
     if (res.ok) {
@@ -508,7 +793,7 @@ async function fetchLogs(serviceId: string, filters?: { query?: string; level?: 
     if (filters?.query) params.append("query", filters.query);
     if (filters?.level) params.append("level", filters.level);
 
-    const res = await fetch(`/api/services/${serviceId}/logs?${params.toString()}`);
+    const res = await apiFetch(`/api/services/${serviceId}/logs?${params.toString()}`);
     if (res.ok) {
       const logData = await res.json();
       activeLogs.value = logData.entries || [];
@@ -706,12 +991,7 @@ function connectSse() {
 }
 
 onMounted(() => {
-  loadServices();
-  fetchUptimeKumaMonitors();
-  fetchN8nData();
-  fetchMcpServerStatus();
-  initWebMcp();
-  connectSse();
+  void checkAuthStatus();
 });
 
 onUnmounted(() => {
@@ -744,8 +1024,34 @@ body {
 }
 .header-badges {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+}
+.auth-loading {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: #94a3b8;
+}
+.user-badge {
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+}
+.access-control-btn,
+.logout-btn {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.85rem;
+}
+.logout-btn {
+  background: #334155;
+}
+.logout-btn:hover {
+  background: #475569;
 }
 .sse-status,
 .webmcp-status,

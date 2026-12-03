@@ -2,7 +2,11 @@
   <div class="service-operations">
     <h4>Service Operations</h4>
 
-    <div class="actions-bar">
+    <p v-if="userRole === 'viewer'" class="role-notice">
+      Read-only access (viewer)
+    </p>
+
+    <div v-else class="actions-bar">
       <button
         v-if="isActionAllowed('start')"
         data-action="start"
@@ -22,7 +26,7 @@
         Restart
       </button>
       <button
-        v-if="isActionAllowed('stop')"
+        v-if="isActionAllowed('stop') && canRunL3"
         data-action="stop"
         class="btn btn-action btn-stop"
         :disabled="isLoading"
@@ -44,11 +48,18 @@
         Are you sure you want to <strong>{{ pendingOperation.action }}</strong> service
         <em>{{ serviceName || serviceId }}</em>?
       </p>
+      <p v-if="!canConfirmPending" class="role-notice">
+        {{
+          userRole === "viewer"
+            ? "Read-only access (viewer)"
+            : "Admin role required for L3 (stop)"
+        }}
+      </p>
       <div class="confirmation-actions">
         <button
           type="button"
           class="btn btn-confirm"
-          :disabled="isLoading"
+          :disabled="isLoading || !canConfirmPending"
           @click="emit('confirmOperation', pendingOperation.id, pendingOperation.confirmationToken)"
         >
           {{ isLoading ? "Executing..." : "Confirm" }}
@@ -114,6 +125,7 @@
 import { computed, ref, watch } from "vue";
 import ListPagination from "./ListPagination.vue";
 import type { OperationAction, PendingOperation, AuditEntry } from "../interfaces/operation.ts";
+import type { UserRole } from "../interfaces/auth.ts";
 
 interface GroupedAuditEntry {
   key: string;
@@ -134,6 +146,7 @@ const props = withDefaults(
     auditLog?: AuditEntry[];
     isLoading?: boolean;
     error?: string | null;
+    userRole?: UserRole;
   }>(),
   {
     serviceName: "",
@@ -143,8 +156,19 @@ const props = withDefaults(
     auditLog: () => [],
     isLoading: false,
     error: null,
+    userRole: undefined,
   }
 );
+
+const canRunL3 = computed(() => !props.userRole || props.userRole === "admin");
+
+const canConfirmPending = computed(() => {
+  if (!props.pendingOperation) return false;
+  if (!props.userRole) return true;
+  if (props.userRole === "viewer") return false;
+  if (props.pendingOperation.riskLevel === "L3") return props.userRole === "admin";
+  return true;
+});
 
 const emit = defineEmits<{
   (e: "requestAction", action: OperationAction, serviceId: string): void;
@@ -312,6 +336,17 @@ function formatTime(isoStr: string): string {
 .btn-confirm {
   background: #dc2626;
   color: #ffffff;
+}
+
+.btn-confirm:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.role-notice {
+  margin: 0 0 0.75rem 0;
+  font-size: 0.85rem;
+  color: #fbbf24;
 }
 
 .btn-cancel {
