@@ -5,6 +5,13 @@ import type { ControlCenterRepository } from "../interfaces/repository.ts";
 import type { HealthCheckResult, HealthStatus, Service } from "../interfaces/service.ts";
 import type { Incident, IncidentSeverity, IncidentStatus } from "../interfaces/incident.ts";
 import type { AuditEntry, OperationAction, RiskLevel } from "../interfaces/operation.ts";
+import type {
+  ApiTokenRecord,
+  ApiTokenScope,
+  SessionRecord,
+  UserRecord,
+  UserRole,
+} from "../interfaces/auth.ts";
 
 function mapServiceRow(row: Record<string, unknown>): Service {
   const allowedRaw = row.allowed_actions;
@@ -64,6 +71,44 @@ function mapAuditRow(row: Record<string, unknown>): AuditEntry {
     outcome: String(row.outcome) as AuditEntry["outcome"],
     timestamp: String(row.timestamp),
     ...(typeof row.details === "string" ? { details: row.details } : {}),
+  };
+}
+
+function mapUserRow(row: Record<string, unknown>): UserRecord {
+  return {
+    id: String(row.id),
+    username: String(row.username),
+    passwordHash: String(row.password_hash),
+    role: String(row.role) as UserRole,
+    disabled: Boolean(row.disabled),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function mapSessionRow(row: Record<string, unknown>): SessionRecord {
+  return {
+    id: String(row.id),
+    tokenHash: String(row.token_hash),
+    userId: String(row.user_id),
+    createdAt: String(row.created_at),
+    expiresAt: String(row.expires_at),
+    lastUsedAt: String(row.last_used_at),
+  };
+}
+
+function mapApiTokenRow(row: Record<string, unknown>): ApiTokenRecord {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    tokenHash: String(row.token_hash),
+    tokenPrefix: String(row.token_prefix),
+    scope: String(row.scope) as ApiTokenScope,
+    createdBy: String(row.created_by),
+    createdAt: String(row.created_at),
+    ...(typeof row.expires_at === "string" ? { expiresAt: row.expires_at } : {}),
+    ...(typeof row.last_used_at === "string" ? { lastUsedAt: row.last_used_at } : {}),
+    ...(typeof row.revoked_at === "string" ? { revokedAt: row.revoked_at } : {}),
   };
 }
 
@@ -149,6 +194,47 @@ export class SqliteRepository implements ControlCenterRepository {
         );
 
         PRAGMA user_version = 1;
+      `);
+    }
+
+    if (currentVersion < 2) {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL,
+          disabled INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY,
+          token_hash TEXT NOT NULL UNIQUE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          last_used_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+        CREATE TABLE IF NOT EXISTS api_tokens (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          token_prefix TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL,
+          expires_at TEXT,
+          last_used_at TEXT,
+          revoked_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_api_tokens_created_by ON api_tokens(created_by);
+
+        PRAGMA user_version = 2;
       `);
     }
   }
@@ -372,6 +458,181 @@ export class SqliteRepository implements ControlCenterRepository {
       links.set(String(row.monitor_id), String(row.service_id));
     }
     return links;
+  }
+
+  countUsers(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS count FROM users").get() as
+      | Record<string, unknown>
+      | undefined;
+    return Number(row?.count ?? 0);
+  }
+
+  listUsers(): UserRecord[] {
+    const rows = this.db
+      .prepare(
+        "SELECT id, username, password_hash, role, disabled, created_at, updated_at FROM users ORDER BY rowid ASC"
+      )
+      .all() as Record<string, unknown>[];
+    return rows.map(mapUserRow);
+  }
+
+  getUserById(id: string): UserRecord | null {
+    const row = this.db
+      .prepare(
+        "SELECT id, username, password_hash, role, disabled, created_at, updated_at FROM users WHERE id = ?"
+      )
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? mapUserRow(row) : null;
+  }
+
+  getUserByUsername(username: string): UserRecord | null {
+    const row = this.db
+      .prepare(
+        "SELECT id, username, password_hash, role, disabled, created_at, updated_at FROM users WHERE username = ?"
+      )
+      .get(username) as Record<string, unknown> | undefined;
+    return row ? mapUserRow(row) : null;
+  }
+
+  saveUser(user: UserRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO users (id, username, password_hash, role, disabled, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        user.id,
+        user.username,
+        user.passwordHash,
+        user.role,
+        user.disabled ? 1 : 0,
+        user.createdAt,
+        user.updatedAt
+      );
+  }
+
+  updateUser(user: UserRecord): void {
+    this.db
+      .prepare(
+        `UPDATE users
+         SET password_hash = ?, role = ?, disabled = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        user.passwordHash,
+        user.role,
+        user.disabled ? 1 : 0,
+        user.updatedAt,
+        user.id
+      );
+  }
+
+  deleteUser(id: string): void {
+    this.db.prepare("DELETE FROM users WHERE id = ?").run(id);
+  }
+
+  saveSession(session: SessionRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO sessions (id, token_hash, user_id, created_at, expires_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        session.id,
+        session.tokenHash,
+        session.userId,
+        session.createdAt,
+        session.expiresAt,
+        session.lastUsedAt
+      );
+  }
+
+  getSessionByTokenHash(tokenHash: string): SessionRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, token_hash, user_id, created_at, expires_at, last_used_at
+         FROM sessions
+         WHERE token_hash = ?`
+      )
+      .get(tokenHash) as Record<string, unknown> | undefined;
+    return row ? mapSessionRow(row) : null;
+  }
+
+  touchSession(id: string, lastUsedAt: string): void {
+    this.db.prepare("UPDATE sessions SET last_used_at = ? WHERE id = ?").run(lastUsedAt, id);
+  }
+
+  deleteSessionById(id: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+  }
+
+  deleteSessionsByUserId(userId: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  }
+
+  deleteExpiredSessions(nowIso: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(nowIso);
+  }
+
+  saveApiToken(token: ApiTokenRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO api_tokens (id, name, token_hash, token_prefix, scope, created_by, created_at, expires_at, last_used_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        token.id,
+        token.name,
+        token.tokenHash,
+        token.tokenPrefix,
+        token.scope,
+        token.createdBy,
+        token.createdAt,
+        token.expiresAt ?? null,
+        token.lastUsedAt ?? null,
+        token.revokedAt ?? null
+      );
+  }
+
+  listApiTokens(): ApiTokenRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, token_hash, token_prefix, scope, created_by, created_at, expires_at, last_used_at, revoked_at
+         FROM api_tokens
+         ORDER BY rowid ASC`
+      )
+      .all() as Record<string, unknown>[];
+    return rows.map(mapApiTokenRow);
+  }
+
+  getApiTokenById(id: string): ApiTokenRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, name, token_hash, token_prefix, scope, created_by, created_at, expires_at, last_used_at, revoked_at
+         FROM api_tokens
+         WHERE id = ?`
+      )
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? mapApiTokenRow(row) : null;
+  }
+
+  getApiTokenByHash(tokenHash: string): ApiTokenRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, name, token_hash, token_prefix, scope, created_by, created_at, expires_at, last_used_at, revoked_at
+         FROM api_tokens
+         WHERE token_hash = ?`
+      )
+      .get(tokenHash) as Record<string, unknown> | undefined;
+    return row ? mapApiTokenRow(row) : null;
+  }
+
+  touchApiToken(id: string, lastUsedAt: string): void {
+    this.db.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?").run(lastUsedAt, id);
+  }
+
+  revokeApiToken(id: string, revokedAt: string): void {
+    this.db.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ?").run(revokedAt, id);
   }
 
   close(): void {
