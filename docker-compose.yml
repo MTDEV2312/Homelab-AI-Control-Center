@@ -32,6 +32,10 @@ services:
       LLM_MODEL: "${LLM_MODEL:-}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
       LLM_TIMEOUT_MS: "${LLM_TIMEOUT_MS:-30000}"
+      AUTH_ADMIN_USERNAME: "${AUTH_ADMIN_USERNAME:-}"
+      AUTH_ADMIN_PASSWORD: "${AUTH_ADMIN_PASSWORD:-}"
+      AUTH_SESSION_TTL_HOURS: "${AUTH_SESSION_TTL_HOURS:-24}"
+      AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-false}"
     volumes:
       - control_center_data:/data
     healthcheck:
