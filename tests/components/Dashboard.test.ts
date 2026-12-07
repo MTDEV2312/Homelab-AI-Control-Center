@@ -1096,4 +1096,81 @@ describe("Dashboard component", () => {
     expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
     expect(wrapper.emitted("deselectService")).toHaveLength(2);
   });
+
+  it("allows admins to edit a registered container inline in the detail panel, validates blank fields, supports cancel, and hides edit controls for non-admins", async () => {
+    const baseService = {
+      id: "srv-1",
+      name: "jellyfin",
+      externalId: "jf-ctr",
+      integration: "docker",
+      status: "running" as const,
+    };
+
+    for (const role of ["operator", "viewer"] as const) {
+      const nonAdmin = mount(Dashboard, {
+        props: {
+          services: [baseService],
+          currentUser: {
+            id: `u-${role}`,
+            username: role,
+            role,
+            disabled: false,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+          },
+        },
+      });
+      await nonAdmin.find(".service-item").trigger("click");
+      expect(nonAdmin.find('[data-action="edit-service"]').exists()).toBe(false);
+    }
+
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [baseService],
+        currentUser: {
+          id: "u-admin",
+          username: "admin",
+          role: "admin",
+          disabled: false,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      },
+    });
+
+    await wrapper.find(".service-item").trigger("click");
+    await wrapper.find('[data-action="edit-service"]').trigger("click");
+
+    const editForm = wrapper.find(".service-edit-form");
+    expect(editForm.exists()).toBe(true);
+    expect(editForm.find('label[for="edit-service-name"]').exists()).toBe(true);
+    expect(editForm.find('label[for="edit-service-external-id"]').exists()).toBe(true);
+
+    const nameInput = editForm.find("input#edit-service-name");
+    const externalIdInput = editForm.find("input#edit-service-external-id");
+    expect((nameInput.element as HTMLInputElement).value).toBe("jellyfin");
+    expect((externalIdInput.element as HTMLInputElement).value).toBe("jf-ctr");
+
+    await nameInput.setValue("   ");
+    await editForm.trigger("submit.prevent");
+    expect(wrapper.find('.service-edit-error[role="alert"]').exists()).toBe(true);
+    expect(wrapper.emitted("updateService")).toBeFalsy();
+
+    await wrapper.find('[data-action="cancel-edit-service"]').trigger("click");
+    expect(wrapper.find(".service-edit-form").exists()).toBe(false);
+    expect(wrapper.emitted("updateService")).toBeFalsy();
+
+    await wrapper.find('[data-action="edit-service"]').trigger("click");
+    expect((wrapper.find("input#edit-service-name").element as HTMLInputElement).value).toBe("jellyfin");
+    expect((wrapper.find("input#edit-service-external-id").element as HTMLInputElement).value).toBe("jf-ctr");
+
+    await wrapper.find("input#edit-service-name").setValue("  Jellyfin Media  ");
+    await wrapper.find("input#edit-service-external-id").setValue("  jf-ctr-v2  ");
+    await wrapper.find(".service-edit-form").trigger("submit.prevent");
+
+    expect(wrapper.emitted("updateService")).toEqual([
+      ["srv-1", { name: "Jellyfin Media", externalId: "jf-ctr-v2" }],
+    ]);
+    expect(wrapper.find(".service-edit-form").exists()).toBe(false);
+  });
 });

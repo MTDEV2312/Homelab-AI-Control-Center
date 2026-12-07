@@ -182,8 +182,66 @@
               <aside v-if="selectedService?.id === service.id" class="service-detail-panel">
                 <div class="panel-header">
                   <h3>{{ selectedService.name }} Details</h3>
-                  <button type="button" class="close-btn" @click="closeServiceDetail">✕</button>
+                  <div class="panel-header-actions">
+                    <button
+                      v-if="(!currentUser || currentUser.role === 'admin') && editingServiceId !== selectedService.id"
+                      type="button"
+                      class="edit-service-btn"
+                      data-action="edit-service"
+                      @click="startEditingService(selectedService)"
+                    >
+                      Edit
+                    </button>
+                    <button type="button" class="close-btn" @click="closeServiceDetail">✕</button>
+                  </div>
                 </div>
+                <form
+                  v-if="editingServiceId === selectedService.id"
+                  class="service-edit-form"
+                  novalidate
+                  @submit.prevent="handleEditSubmit"
+                >
+                  <div class="edit-field">
+                    <label for="edit-service-name">Service Name</label>
+                    <input
+                      id="edit-service-name"
+                      v-model="editForm.name"
+                      name="editName"
+                      type="text"
+                      required
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                  </div>
+                  <div class="edit-field">
+                    <label for="edit-service-external-id">Container ID / Name</label>
+                    <input
+                      id="edit-service-external-id"
+                      v-model="editForm.externalId"
+                      name="editExternalId"
+                      type="text"
+                      required
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                  </div>
+                  <p v-if="editValidationError" class="service-edit-error" role="alert">
+                    {{ editValidationError }}
+                  </p>
+                  <div class="service-edit-actions">
+                    <button type="submit" data-action="save-service">Save changes</button>
+                    <button
+                      type="button"
+                      class="cancel-edit-btn"
+                      data-action="cancel-edit-service"
+                      @click="cancelEditingService"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
                 <p>Container: {{ selectedService.externalId }}</p>
                 <p>Status: {{ selectedService.status }}</p>
 
@@ -389,6 +447,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: "registerService", payload: { name: string; externalId: string; integration: string }): void;
+  (e: "updateService", id: string, payload: { name: string; externalId: string }): void;
   (e: "selectService", service: ServiceItem): void;
   (e: "deselectService"): void;
   (e: "filterLogs", filters: { query: string; level?: LogLevel }): void;
@@ -479,16 +538,48 @@ const serviceIncidents = computed(() =>
   props.incidents.filter((inc) => inc.serviceId === selectedService.value?.id)
 );
 
+const editingServiceId = ref<string | null>(null);
+const editForm = ref({ name: "", externalId: "" });
+const editValidationError = ref<string | null>(null);
+
+function startEditingService(service: ServiceItem) {
+  editingServiceId.value = service.id;
+  editForm.value = { name: service.name, externalId: service.externalId };
+  editValidationError.value = null;
+}
+
+function cancelEditingService() {
+  editingServiceId.value = null;
+  editValidationError.value = null;
+}
+
+function handleEditSubmit() {
+  if (!selectedService.value) return;
+  const name = editForm.value.name.trim();
+  const externalId = editForm.value.externalId.trim();
+  if (!name || !externalId) {
+    editValidationError.value = "Service name and container ID are required.";
+    return;
+  }
+  emit("updateService", selectedService.value.id, { name, externalId });
+  editingServiceId.value = null;
+  editValidationError.value = null;
+}
+
 function selectService(service: ServiceItem) {
   if (selectedId.value === service.id) {
     closeServiceDetail();
     return;
   }
+  editingServiceId.value = null;
+  editValidationError.value = null;
   selectedId.value = service.id;
   emit("selectService", service);
 }
 
 function closeServiceDetail() {
+  editingServiceId.value = null;
+  editValidationError.value = null;
   selectedId.value = null;
   emit("deselectService");
 }
@@ -700,5 +791,74 @@ function handleSubmit() {
   border-top: none;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+}
+
+.panel-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.edit-service-btn {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+  background: #334155;
+}
+
+.edit-service-btn:hover {
+  background: #475569;
+}
+
+.edit-service-btn:focus-visible,
+.service-edit-form input:focus-visible,
+.service-edit-actions button:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.service-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-block: 0.75rem 1rem;
+  padding: 0.9rem 1rem;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 6px;
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.edit-field label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.edit-field input {
+  font: inherit;
+}
+
+.service-edit-error {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 0.85rem;
+}
+
+.service-edit-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cancel-edit-btn {
+  background: #334155;
+}
+
+.cancel-edit-btn:hover {
+  background: #475569;
 }
 </style>
