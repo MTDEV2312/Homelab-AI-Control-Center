@@ -871,4 +871,29 @@ describe("Dashboard component", () => {
     expect(wrapper.find(".service-search-empty").exists()).toBe(false);
     expect(wrapper.findAll(".service-item")).toHaveLength(2);
   });
+
+  it("keeps summary cards and Docker tab total count unchanged while filtering containers", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        summary: { total: 3, online: 2, unhealthy: 1 },
+        services: [
+          { id: "1", name: "bazarr", externalId: "bazarr-ctr", integration: "docker", status: "running" },
+          { id: "2", name: "jellyfin", externalId: "jellyfin-ctr", integration: "docker", status: "running" },
+          { id: "3", name: "watchtower", externalId: "wt-ctr", integration: "docker", status: "unhealthy" },
+        ],
+      },
+    });
+
+    await wrapper.find("input#container-search").setValue("jelly");
+
+    const items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(1);
+    expect(items[0].text()).toContain("jellyfin");
+
+    const summaryText = wrapper.find(".summary-cards").text();
+    expect(summaryText).toContain("Total Services: 3");
+    expect(summaryText).toContain("Online: 2");
+    expect(summaryText).toContain("Unhealthy: 1");
+    expect(wrapper.find('[data-section="docker"] .tab-count').text()).toBe("3");
+  });
 });
