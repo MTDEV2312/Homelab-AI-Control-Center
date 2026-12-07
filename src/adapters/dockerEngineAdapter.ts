@@ -17,7 +17,26 @@ export interface DockerEngineAdapterOptions {
   timeoutMs?: number;
 }
 
+function normalizeStructuredLevel(raw: string): LogLevel {
+  const normalized = raw.toLowerCase();
+  if (normalized === "debug" || normalized === "trace" || normalized === "info") {
+    return "info";
+  }
+  if (normalized === "warn" || normalized === "warning") {
+    return "warn";
+  }
+  return "error";
+}
+
 function inferLogLevel(streamType: 1 | 2, message: string): LogLevel {
+  const logfmtMatch =
+    /(?:^|[\s,])level\s*=\s*(?:"(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)"|(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)(?=\s|$|,))/i.exec(
+      message
+    );
+  if (logfmtMatch) {
+    return normalizeStructuredLevel(logfmtMatch[1] ?? logfmtMatch[2]);
+  }
+
   if (streamType === 2 || /\b(error|fatal|exception)\b/i.test(message)) {
     return "error";
   }

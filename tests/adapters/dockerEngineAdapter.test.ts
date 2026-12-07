@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, afterEach } from "vitest";
-import { DockerEngineAdapter } from "../../src/adapters/dockerEngineAdapter.ts";
+import { DockerEngineAdapter, decodeDockerLogs } from "../../src/adapters/dockerEngineAdapter.ts";
 import { createAdaptersFromEnv } from "../../src/config/env.ts";
 
 function frameDockerLog(streamType: 1 | 2, text: string): Buffer {
@@ -366,5 +366,29 @@ describe("DockerEngineAdapter", () => {
       },
     ]);
     expect(serverSocketClosed).toBe(true);
+  });
+
+  it('decodeDockerLogs classifies logfmt/logrus structured stderr logs by explicit level (including info messages containing "Error")', () => {
+    const frames = [
+      frameDockerLog(
+        2,
+        '2026-12-06T19:00:00.000Z time="2026-12-06T19:00:00Z" level=info msg="Unable to update container: Error response from daemon: pull access denied"\n'
+      ),
+      frameDockerLog(
+        2,
+        '2026-12-06T19:00:01.000Z time="2026-12-06T19:00:01Z" level="debug" msg="Checking container"\n'
+      ),
+      frameDockerLog(2, '2026-12-06T19:00:02.000Z level=TRACE msg="low-level trace"\n'),
+      frameDockerLog(
+        2,
+        '2026-12-06T19:00:03.000Z time="2026-12-06T19:00:03Z" level=warning msg="Rate limit near threshold"\n'
+      ),
+      frameDockerLog(2, '2026-12-06T19:00:04.000Z level="warn" msg="Retrying request"\n'),
+      frameDockerLog(2, '2026-12-06T19:00:05.000Z level=fatal msg="Cannot connect"\n'),
+      frameDockerLog(2, '2026-12-06T19:00:06.000Z level=err msg="Request failed"\n'),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual(["info", "info", "info", "warn", "warn", "error", "error"]);
   });
 });
