@@ -709,4 +709,68 @@ describe("Authentication, RBAC, CSRF, and MCP API Tokens", () => {
       await app.close();
     }
   });
+
+  it("PATCH /api/services/:id requires admin role and denies viewer, operator, and API token callers with 403", async () => {
+    const app = buildApp();
+    try {
+      const { adminCookie, operatorCookie, viewerCookie } = await setupAndCreateRoles(app);
+
+      const tokenRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/tokens",
+        headers: { cookie: adminCookie },
+        payload: { name: "agent-propose", scope: "agent:propose" },
+      });
+      expect(tokenRes.statusCode).toBe(201);
+      const { plaintextToken } = tokenRes.json();
+
+      const regRes = await app.inject({
+        method: "POST",
+        url: "/api/services",
+        headers: { cookie: adminCookie },
+        payload: { name: "jellyfin", externalId: "jf-ctr", integration: "docker" },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const serviceId = regRes.json().id;
+
+      const viewerPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/services/${serviceId}`,
+        headers: { cookie: viewerCookie },
+        payload: { name: "hacked" },
+      });
+      expect(viewerPatch.statusCode).toBe(403);
+
+      const operatorPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/services/${serviceId}`,
+        headers: { cookie: operatorCookie },
+        payload: { name: "hacked" },
+      });
+      expect(operatorPatch.statusCode).toBe(403);
+
+      const tokenPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/services/${serviceId}`,
+        headers: { authorization: `Bearer ${plaintextToken}` },
+        payload: { name: "hacked" },
+      });
+      expect(tokenPatch.statusCode).toBe(403);
+
+      const adminPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/services/${serviceId}`,
+        headers: { cookie: adminCookie },
+        payload: { name: "Jellyfin Updated", externalId: "jf-ctr-2" },
+      });
+      expect(adminPatch.statusCode).toBe(200);
+      expect(adminPatch.json()).toMatchObject({
+        id: serviceId,
+        name: "Jellyfin Updated",
+        externalId: "jf-ctr-2",
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });

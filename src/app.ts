@@ -118,7 +118,10 @@ function authorizeRoute(
   if (pathname === "/api/auth/me") {
     return isHumanUser(principal) ? null : "Human user session required";
   }
-  if (method === "POST" && pathname === "/api/services") {
+  if (
+    (method === "POST" && pathname === "/api/services") ||
+    (method === "PATCH" && /^\/api\/services\/[^/]+$/.test(pathname))
+  ) {
     return isAdmin(principal) ? null : "Admin role required";
   }
   if (
