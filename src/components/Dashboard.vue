@@ -130,7 +130,22 @@
       </div>
 
       <section class="service-list">
-        <ul>
+        <div
+          v-if="serviceSearch.trim() && filteredServices.length === 0"
+          class="service-search-empty"
+          role="status"
+        >
+          <span>No containers match "{{ serviceSearch.trim() }}".</span>
+          <button
+            type="button"
+            class="clear-search-btn"
+            data-action="clear-service-search"
+            @click="serviceSearch = ''"
+          >
+            Clear search
+          </button>
+        </div>
+        <ul v-else>
           <li
             v-for="service in filteredServices"
             :key="service.id"
@@ -524,6 +539,29 @@ function handleSubmit() {
 .service-search input:focus-visible {
   outline: 2px solid #60a5fa;
   outline-offset: 2px;
+}
+
+.service-search-empty {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+}
+
+.clear-search-btn {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+  background: #334155;
+}
+
+.clear-search-btn:hover {
+  background: #475569;
 }
 
 .service-item {

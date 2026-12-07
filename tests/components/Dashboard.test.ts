@@ -842,4 +842,33 @@ describe("Dashboard component", () => {
     await input.setValue("");
     expect(wrapper.findAll(".service-item")).toHaveLength(3);
   });
+
+  it("shows an empty state with a clear button when no containers match the search query and restores the list when cleared", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          { id: "1", name: "bazarr", externalId: "bazarr-ctr", integration: "docker", status: "running" },
+          { id: "2", name: "jellyfin", externalId: "jellyfin-ctr", integration: "docker", status: "running" },
+        ],
+      },
+    });
+
+    const input = wrapper.find("input#container-search");
+    await input.setValue("nonexistent-app");
+
+    expect(wrapper.findAll(".service-item")).toHaveLength(0);
+    const empty = wrapper.find(".service-search-empty");
+    expect(empty.exists()).toBe(true);
+    expect(empty.attributes("role")).toBe("status");
+    expect(empty.text()).toContain("No containers match");
+    expect(empty.text()).toContain("nonexistent-app");
+
+    const clearBtn = empty.find('button[type="button"][data-action="clear-service-search"]');
+    expect(clearBtn.exists()).toBe(true);
+
+    await clearBtn.trigger("click");
+    expect((input.element as HTMLInputElement).value).toBe("");
+    expect(wrapper.find(".service-search-empty").exists()).toBe(false);
+    expect(wrapper.findAll(".service-item")).toHaveLength(2);
+  });
 });
