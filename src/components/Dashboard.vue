@@ -64,123 +64,165 @@
       <div class="card">Unhealthy: {{ summary.unhealthy }}</div>
     </section>
 
-    <section v-if="!currentUser || currentUser.role === 'admin'" class="service-registration">
-      <form @submit.prevent="handleSubmit">
-        <input v-model="form.name" name="name" placeholder="Service Name" required />
-        <input v-model="form.externalId" name="externalId" placeholder="Container ID / Name" required />
-        <button type="submit">Register Service</button>
-      </form>
-    </section>
+    <div class="section-submenu" role="tablist" aria-label="Integration sections">
+      <button
+        id="section-tab-docker"
+        type="button"
+        role="tab"
+        data-section="docker"
+        :aria-selected="activeSection === 'docker' ? 'true' : 'false'"
+        :tabindex="activeSection === 'docker' ? 0 : -1"
+        @click="activeSection = 'docker'"
+      >
+        Docker <span class="tab-count">{{ services.length }}</span>
+      </button>
+      <button
+        id="section-tab-uptime-kuma"
+        type="button"
+        role="tab"
+        data-section="uptime-kuma"
+        :aria-selected="activeSection === 'uptime-kuma' ? 'true' : 'false'"
+        :tabindex="activeSection === 'uptime-kuma' ? 0 : -1"
+        @click="activeSection = 'uptime-kuma'"
+      >
+        Uptime Kuma <span class="tab-count">{{ uptimeKumaMonitors.length }}</span>
+      </button>
+      <button
+        id="section-tab-n8n"
+        type="button"
+        role="tab"
+        data-section="n8n"
+        :aria-selected="activeSection === 'n8n' ? 'true' : 'false'"
+        :tabindex="activeSection === 'n8n' ? 0 : -1"
+        @click="activeSection = 'n8n'"
+      >
+        n8n <span class="tab-count">{{ n8nWorkflows.length }}</span>
+      </button>
+    </div>
 
-    <section class="service-list">
-      <ul>
-        <li
-          v-for="service in services"
-          :key="service.id"
-          class="service-item"
-          @click="selectService(service)"
-        >
-          <span class="service-name">{{ service.name }}</span>
-          <span class="service-integration">{{ service.integration }}</span>
-          <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
-          <span v-if="service.consecutiveFailures" class="service-failures">{{ service.consecutiveFailures }} failed</span>
-          <span
-            v-if="service.uptimeKumaMonitor"
-            class="service-kuma-badge"
-            :class="service.uptimeKumaMonitor.status"
+    <div v-if="activeSection === 'docker'" role="tabpanel" aria-labelledby="section-tab-docker">
+      <section v-if="!currentUser || currentUser.role === 'admin'" class="service-registration">
+        <form @submit.prevent="handleSubmit">
+          <input v-model="form.name" name="name" placeholder="Service Name" required />
+          <input v-model="form.externalId" name="externalId" placeholder="Container ID / Name" required />
+          <button type="submit">Register Service</button>
+        </form>
+      </section>
+
+      <section class="service-list">
+        <ul>
+          <li
+            v-for="service in services"
+            :key="service.id"
+            class="service-item"
+            @click="selectService(service)"
           >
-            Kuma: {{ service.uptimeKumaMonitor.status }} ({{ service.uptimeKumaMonitor.uptimePercent }}%)
-          </span>
-          <span class="service-status" :class="service.status">{{ service.status }}</span>
-          <span class="service-checked">{{ service.lastCheckedAt }}</span>
-        </li>
-      </ul>
-    </section>
+            <span class="service-name">{{ service.name }}</span>
+            <span class="service-integration">{{ service.integration }}</span>
+            <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
+            <span v-if="service.consecutiveFailures" class="service-failures">{{ service.consecutiveFailures }} failed</span>
+            <span
+              v-if="service.uptimeKumaMonitor"
+              class="service-kuma-badge"
+              :class="service.uptimeKumaMonitor.status"
+            >
+              Kuma: {{ service.uptimeKumaMonitor.status }} ({{ service.uptimeKumaMonitor.uptimePercent }}%)
+            </span>
+            <span class="service-status" :class="service.status">{{ service.status }}</span>
+            <span class="service-checked">{{ service.lastCheckedAt }}</span>
+          </li>
+        </ul>
+      </section>
 
-    <aside v-if="selectedService" class="service-detail-panel">
-      <div class="panel-header">
-        <h3>{{ selectedService.name }} Details</h3>
-        <button class="close-btn" @click="closeServiceDetail">✕</button>
-      </div>
-      <p>Container: {{ selectedService.externalId }}</p>
-      <p>Status: {{ selectedService.status }}</p>
-
-      <div v-if="selectedService.metrics?.available" class="metrics-cards">
-        <div class="metric-item">
-          <strong>CPU Usage:</strong> {{ selectedService.metrics.cpuPercent }}%
+      <aside v-if="selectedService" class="service-detail-panel">
+        <div class="panel-header">
+          <h3>{{ selectedService.name }} Details</h3>
+          <button class="close-btn" @click="closeServiceDetail">✕</button>
         </div>
-        <div class="metric-item">
-          <strong>Memory Usage:</strong>
-          {{ selectedService.metrics.memoryUsedBytes }} / {{ selectedService.metrics.memoryLimitBytes }}
+        <p>Container: {{ selectedService.externalId }}</p>
+        <p>Status: {{ selectedService.status }}</p>
+
+        <div v-if="selectedService.metrics?.available" class="metrics-cards">
+          <div class="metric-item">
+            <strong>CPU Usage:</strong> {{ selectedService.metrics.cpuPercent }}%
+          </div>
+          <div class="metric-item">
+            <strong>Memory Usage:</strong>
+            {{ selectedService.metrics.memoryUsedBytes }} / {{ selectedService.metrics.memoryLimitBytes }}
+          </div>
+          <div v-if="selectedService.metrics.uptimeSeconds !== undefined" class="metric-item">
+            <strong>Uptime:</strong> {{ selectedService.metrics.uptimeSeconds }}s
+          </div>
         </div>
-        <div v-if="selectedService.metrics.uptimeSeconds !== undefined" class="metric-item">
-          <strong>Uptime:</strong> {{ selectedService.metrics.uptimeSeconds }}s
+        <div v-else class="metrics-notice">
+          <em>Metrics unavailable: {{ selectedService.metrics?.reason || 'No metrics' }}</em>
         </div>
-      </div>
-      <div v-else class="metrics-notice">
-        <em>Metrics unavailable: {{ selectedService.metrics?.reason || 'No metrics' }}</em>
-      </div>
 
-      <ServiceHealth
-        :service-id="selectedService.id"
-        :health-check="selectedService.healthCheck"
-        :consecutive-failures="selectedService.consecutiveFailures"
-        :history="healthHistory"
-        @run-check="(id) => emit('runHealthCheck', id)"
+        <ServiceHealth
+          :service-id="selectedService.id"
+          :health-check="selectedService.healthCheck"
+          :consecutive-failures="selectedService.consecutiveFailures"
+          :history="healthHistory"
+          @run-check="(id) => emit('runHealthCheck', id)"
+        />
+
+        <h4>Container Logs</h4>
+        <ServiceLogs
+          :logs="logs"
+          :streaming="logsStreaming"
+          @filter-change="(f) => emit('filterLogs', f)"
+        />
+
+        <AiAssistant
+          :service-id="selectedService.id"
+          :service-name="selectedService.name"
+          :diagnostic-response="assistantResponse"
+          :is-loading="assistantLoading"
+          :error="assistantError"
+          @ask="(q, id) => emit('askAiAssistant', q, id)"
+          @confirm-operation="(id, t) => emit('confirmOperation', id, t)"
+        />
+
+        <ServiceOperations
+          :service-id="selectedService.id"
+          :service-name="selectedService.name"
+          :status="selectedService.status"
+          :allowed-actions="selectedService.allowedActions"
+          :pending-operation="pendingOperation"
+          :audit-log="auditLog"
+          :is-loading="operationsLoading"
+          :error="operationsError"
+          :user-role="currentUser?.role"
+          @request-action="(a, id) => emit('requestAction', a, id)"
+          @confirm-operation="(id, t) => emit('confirmOperation', id, t)"
+          @cancel-operation="() => emit('cancelOperation')"
+        />
+
+        <ServiceIncidents
+          :service-id="selectedService.id"
+          :incidents="serviceIncidents"
+          @create-incident="(input) => emit('createIncident', input)"
+          @update-incident="(id, input) => emit('updateIncident', id, input)"
+        />
+      </aside>
+    </div>
+
+    <div v-if="activeSection === 'uptime-kuma'" role="tabpanel" aria-labelledby="section-tab-uptime-kuma">
+      <UptimeKumaMonitors
+        :service-id="selectedService?.id"
+        :monitors="uptimeKumaMonitors"
+        @link-monitor="(mId, sId) => emit('linkMonitor', mId, sId)"
       />
+    </div>
 
-      <h4>Container Logs</h4>
-      <ServiceLogs
-        :logs="logs"
-        :streaming="logsStreaming"
-        @filter-change="(f) => emit('filterLogs', f)"
+    <div v-if="activeSection === 'n8n'" role="tabpanel" aria-labelledby="section-tab-n8n">
+      <N8nWorkflows
+        :summary="n8nSummary"
+        :workflows="n8nWorkflows"
+        :failed-executions="n8nFailedExecutions"
+        @filter-failed-executions="(f) => emit('filterFailedExecutions', f)"
       />
-
-      <AiAssistant
-        :service-id="selectedService.id"
-        :service-name="selectedService.name"
-        :diagnostic-response="assistantResponse"
-        :is-loading="assistantLoading"
-        :error="assistantError"
-        @ask="(q, id) => emit('askAiAssistant', q, id)"
-        @confirm-operation="(id, t) => emit('confirmOperation', id, t)"
-      />
-
-      <ServiceOperations
-        :service-id="selectedService.id"
-        :service-name="selectedService.name"
-        :status="selectedService.status"
-        :allowed-actions="selectedService.allowedActions"
-        :pending-operation="pendingOperation"
-        :audit-log="auditLog"
-        :is-loading="operationsLoading"
-        :error="operationsError"
-        :user-role="currentUser?.role"
-        @request-action="(a, id) => emit('requestAction', a, id)"
-        @confirm-operation="(id, t) => emit('confirmOperation', id, t)"
-        @cancel-operation="() => emit('cancelOperation')"
-      />
-
-      <ServiceIncidents
-        :service-id="selectedService.id"
-        :incidents="serviceIncidents"
-        @create-incident="(input) => emit('createIncident', input)"
-        @update-incident="(id, input) => emit('updateIncident', id, input)"
-      />
-    </aside>
-
-    <UptimeKumaMonitors
-      :service-id="selectedService?.id"
-      :monitors="uptimeKumaMonitors"
-      @link-monitor="(mId, sId) => emit('linkMonitor', mId, sId)"
-    />
-
-    <N8nWorkflows
-      :summary="n8nSummary"
-      :workflows="n8nWorkflows"
-      :failed-executions="n8nFailedExecutions"
-      @filter-failed-executions="(f) => emit('filterFailedExecutions', f)"
-    />
+    </div>
   </div>
 </template>
 
@@ -310,6 +352,9 @@ const form = ref({
   externalId: "",
 });
 
+type DashboardSection = "docker" | "uptime-kuma" | "n8n";
+const activeSection = ref<DashboardSection>("docker");
+
 const selectedId = ref<string | null>(null);
 const selectedService = computed(() =>
   props.services.find((s) => s.id === selectedId.value) ?? null
@@ -339,3 +384,60 @@ function handleSubmit() {
   form.value.externalId = "";
 }
 </script>
+
+<style scoped>
+.section-submenu {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0.25rem;
+  border-bottom: 1px solid #334155;
+  margin: 1.25rem 0 1rem;
+}
+
+.section-submenu [role="tab"] {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem 1rem;
+  background: transparent;
+  color: #94a3b8;
+  border: none;
+  border-radius: 6px 6px 0 0;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.section-submenu [role="tab"]:hover {
+  color: #e2e8f0;
+  background: #1e293b;
+}
+
+.section-submenu [role="tab"]:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: -2px;
+}
+
+.section-submenu [role="tab"][aria-selected="true"] {
+  color: #f8fafc;
+}
+
+.section-submenu [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid #3b82f6;
+}
+
+.tab-count {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+}
+</style>

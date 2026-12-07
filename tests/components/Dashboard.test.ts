@@ -323,8 +323,9 @@ describe("Dashboard component", () => {
     expect(serviceItem.find(".service-kuma-badge").exists()).toBe(true);
     expect(serviceItem.find(".service-kuma-badge").text()).toContain("Kuma: down (94.2%)");
 
-    // 3. Clicking service opens detail drawer with UptimeKumaMonitors and forwards linkMonitor
+    // 3. Clicking service opens detail drawer, then switching to Uptime Kuma shows UptimeKumaMonitors and forwards linkMonitor
     await serviceItem.trigger("click");
+    await wrapper.find('[data-section="uptime-kuma"]').trigger("click");
     const kumaComp = wrapper.findComponent({ name: "UptimeKumaMonitors" });
     expect(kumaComp.exists()).toBe(true);
 
@@ -368,7 +369,8 @@ describe("Dashboard component", () => {
     // 1. Non-blocking n8n unavailable warning banner
     expect(wrapper.text()).toContain("n8n Integration Unavailable");
 
-    // 2. Embeds N8nWorkflows with workflows and failed executions
+    // 2. Switching to n8n embeds N8nWorkflows with workflows and failed executions
+    await wrapper.find('[data-section="n8n"]').trigger("click");
     const n8nComp = wrapper.findComponent({ name: "N8nWorkflows" });
     expect(n8nComp.exists()).toBe(true);
     expect(n8nComp.text()).toContain("Nightly Database Backup");
@@ -442,7 +444,7 @@ describe("Dashboard component", () => {
     expect(disconnected.find(".sse-status").text()).toContain("Live: Offline");
   });
 
-  it("renders UptimeKumaMonitors at top level even when no service is selected", () => {
+  it("renders UptimeKumaMonitors at top level even when no service is selected", async () => {
     const wrapper = mount(Dashboard, {
       props: {
         services: [],
@@ -460,9 +462,83 @@ describe("Dashboard component", () => {
     });
 
     expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+    await wrapper.find('[data-section="uptime-kuma"]').trigger("click");
     const kumaComp = wrapper.findComponent({ name: "UptimeKumaMonitors" });
     expect(kumaComp.exists()).toBe(true);
     expect(kumaComp.text()).toContain("API BUN");
     expect(kumaComp.text()).toContain("100%");
+  });
+
+  it("renders section submenu with Docker, Uptime Kuma, and n8n tabs with item counts and defaults to showing only Docker", () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          {
+            id: "1",
+            name: "jellyfin",
+            externalId: "jellyfin-c",
+            integration: "docker",
+            status: "running",
+          },
+          {
+            id: "2",
+            name: "watchtower",
+            externalId: "watchtower-c",
+            integration: "docker",
+            status: "running",
+          },
+        ],
+        uptimeKumaMonitors: [
+          {
+            id: "mon-1",
+            name: "Media Portal",
+            status: "up",
+            uptimePercent: 99.9,
+            latencyMs: 25,
+            heartbeats: [],
+          },
+        ],
+        n8nWorkflows: [
+          { id: "wf-1", name: "Backup", active: true },
+          { id: "wf-2", name: "Alerts", active: true },
+          { id: "wf-3", name: "Cleanup", active: false },
+        ],
+      },
+    });
+
+    const tablist = wrapper.find('[role="tablist"]');
+    expect(tablist.exists()).toBe(true);
+    expect(tablist.attributes("aria-label")).toBe("Integration sections");
+
+    const tabs = tablist.findAll('[role="tab"]');
+    expect(tabs).toHaveLength(3);
+    for (const tab of tabs) {
+      expect(tab.attributes("type")).toBe("button");
+      expect(tab.attributes("aria-controls")).toBeUndefined();
+    }
+
+    const dockerTab = tablist.find('[data-section="docker"]');
+    expect(dockerTab.attributes("aria-selected")).toBe("true");
+    expect(dockerTab.attributes("tabindex")).toBe("0");
+    expect(dockerTab.text()).toContain("Docker");
+    expect(dockerTab.text()).toContain("2");
+
+    const kumaTab = tablist.find('[data-section="uptime-kuma"]');
+    expect(kumaTab.attributes("aria-selected")).toBe("false");
+    expect(kumaTab.attributes("tabindex")).toBe("-1");
+    expect(kumaTab.text()).toContain("Uptime Kuma");
+    expect(kumaTab.text()).toContain("1");
+
+    const n8nTab = tablist.find('[data-section="n8n"]');
+    expect(n8nTab.attributes("aria-selected")).toBe("false");
+    expect(n8nTab.attributes("tabindex")).toBe("-1");
+    expect(n8nTab.text()).toContain("n8n");
+    expect(n8nTab.text()).toContain("3");
+
+    const dockerPanel = wrapper.find('[role="tabpanel"][aria-labelledby="section-tab-docker"]');
+    expect(dockerPanel.exists()).toBe(true);
+    expect(dockerPanel.find(".service-list").exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(false);
   });
 });
