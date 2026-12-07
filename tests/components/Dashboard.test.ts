@@ -600,4 +600,48 @@ describe("Dashboard component", () => {
     expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(false);
     expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(false);
   });
+
+  it("supports keyboard navigation across section submenu tabs (ArrowRight, ArrowLeft, Home, End)", async () => {
+    const wrapper = mount(Dashboard, {
+      attachTo: document.body,
+      props: {
+        services: [],
+        uptimeKumaMonitors: [],
+        n8nWorkflows: [],
+      },
+    });
+
+    try {
+      const dockerTab = wrapper.find('[data-section="docker"]');
+      const kumaTab = wrapper.find('[data-section="uptime-kuma"]');
+      const n8nTab = wrapper.find('[data-section="n8n"]');
+
+      await dockerTab.trigger("keydown", { key: "ArrowRight" });
+      expect(kumaTab.attributes("aria-selected")).toBe("true");
+      expect(kumaTab.attributes("tabindex")).toBe("0");
+      expect(document.activeElement).toBe(kumaTab.element);
+
+      await kumaTab.trigger("keydown", { key: "End" });
+      expect(n8nTab.attributes("aria-selected")).toBe("true");
+      expect(n8nTab.attributes("tabindex")).toBe("0");
+      expect(document.activeElement).toBe(n8nTab.element);
+
+      await n8nTab.trigger("keydown", { key: "ArrowRight" });
+      expect(dockerTab.attributes("aria-selected")).toBe("true");
+      expect(dockerTab.attributes("tabindex")).toBe("0");
+      expect(document.activeElement).toBe(dockerTab.element);
+
+      await dockerTab.trigger("keydown", { key: "ArrowLeft" });
+      expect(n8nTab.attributes("aria-selected")).toBe("true");
+      expect(n8nTab.attributes("tabindex")).toBe("0");
+      expect(document.activeElement).toBe(n8nTab.element);
+
+      await n8nTab.trigger("keydown", { key: "Home" });
+      expect(dockerTab.attributes("aria-selected")).toBe("true");
+      expect(dockerTab.attributes("tabindex")).toBe("0");
+      expect(document.activeElement).toBe(dockerTab.element);
+    } finally {
+      wrapper.unmount();
+    }
+  });
 });

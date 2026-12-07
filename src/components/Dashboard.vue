@@ -67,34 +67,40 @@
     <div class="section-submenu" role="tablist" aria-label="Integration sections">
       <button
         id="section-tab-docker"
+        :ref="(el) => { tabRefs['docker'] = el as HTMLButtonElement | null; }"
         type="button"
         role="tab"
         data-section="docker"
         :aria-selected="activeSection === 'docker' ? 'true' : 'false'"
         :tabindex="activeSection === 'docker' ? 0 : -1"
         @click="activeSection = 'docker'"
+        @keydown="handleSectionKeydown($event, 'docker')"
       >
         Docker <span class="tab-count">{{ services.length }}</span>
       </button>
       <button
         id="section-tab-uptime-kuma"
+        :ref="(el) => { tabRefs['uptime-kuma'] = el as HTMLButtonElement | null; }"
         type="button"
         role="tab"
         data-section="uptime-kuma"
         :aria-selected="activeSection === 'uptime-kuma' ? 'true' : 'false'"
         :tabindex="activeSection === 'uptime-kuma' ? 0 : -1"
         @click="activeSection = 'uptime-kuma'"
+        @keydown="handleSectionKeydown($event, 'uptime-kuma')"
       >
         Uptime Kuma <span class="tab-count">{{ uptimeKumaMonitors.length }}</span>
       </button>
       <button
         id="section-tab-n8n"
+        :ref="(el) => { tabRefs['n8n'] = el as HTMLButtonElement | null; }"
         type="button"
         role="tab"
         data-section="n8n"
         :aria-selected="activeSection === 'n8n' ? 'true' : 'false'"
         :tabindex="activeSection === 'n8n' ? 0 : -1"
         @click="activeSection = 'n8n'"
+        @keydown="handleSectionKeydown($event, 'n8n')"
       >
         n8n <span class="tab-count">{{ n8nWorkflows.length }}</span>
       </button>
@@ -353,7 +359,31 @@ const form = ref({
 });
 
 type DashboardSection = "docker" | "uptime-kuma" | "n8n";
+const sectionOrder: DashboardSection[] = ["docker", "uptime-kuma", "n8n"];
 const activeSection = ref<DashboardSection>("docker");
+const tabRefs = ref<Partial<Record<DashboardSection, HTMLButtonElement | null>>>({});
+
+function handleSectionKeydown(event: KeyboardEvent, current: DashboardSection) {
+  const currentIndex = sectionOrder.indexOf(current);
+  let nextIndex: number;
+
+  if (event.key === "ArrowRight") {
+    nextIndex = (currentIndex + 1) % sectionOrder.length;
+  } else if (event.key === "ArrowLeft") {
+    nextIndex = (currentIndex - 1 + sectionOrder.length) % sectionOrder.length;
+  } else if (event.key === "Home") {
+    nextIndex = 0;
+  } else if (event.key === "End") {
+    nextIndex = sectionOrder.length - 1;
+  } else {
+    return;
+  }
+
+  event.preventDefault();
+  const nextSection = sectionOrder[nextIndex];
+  activeSection.value = nextSection;
+  tabRefs.value[nextSection]?.focus();
+}
 
 const selectedId = ref<string | null>(null);
 const selectedService = computed(() =>
