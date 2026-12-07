@@ -644,4 +644,57 @@ describe("Dashboard component", () => {
       wrapper.unmount();
     }
   });
+
+  it("preserves header summary, unavailable banners, and active service selection across section switches", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        summary: { total: 4, online: 3, unhealthy: 1 },
+        integrationStatus: {
+          docker: "available",
+          uptimeKuma: "unavailable",
+          n8n: "unavailable",
+        },
+        services: [
+          {
+            id: "srv-1",
+            name: "jellyfin",
+            externalId: "jellyfin-c",
+            integration: "docker",
+            status: "running",
+          },
+        ],
+        uptimeKumaMonitors: [
+          {
+            id: "mon-1",
+            name: "Jellyfin External",
+            status: "up",
+            uptimePercent: 99.5,
+            latencyMs: 30,
+            heartbeats: [],
+          },
+        ],
+        n8nWorkflows: [{ id: "wf-1", name: "Nightly Sync", active: true }],
+      },
+    });
+
+    await wrapper.find(".service-item").trigger("click");
+    expect(wrapper.find(".service-detail-panel").text()).toContain("jellyfin Details");
+
+    await wrapper.find('[data-section="uptime-kuma"]').trigger("click");
+    expect(wrapper.text()).toContain("Total Services: 4");
+    expect(wrapper.text()).toContain("Online: 3");
+    expect(wrapper.text()).toContain("Unhealthy: 1");
+    expect(wrapper.text()).toContain("Uptime Kuma Integration Unavailable");
+    expect(wrapper.text()).toContain("n8n Integration Unavailable");
+    expect(wrapper.find('[data-action="link-monitor"]').exists()).toBe(true);
+
+    await wrapper.find('[data-section="n8n"]').trigger("click");
+    expect(wrapper.text()).toContain("Total Services: 4");
+    expect(wrapper.text()).toContain("Uptime Kuma Integration Unavailable");
+    expect(wrapper.text()).toContain("n8n Integration Unavailable");
+
+    await wrapper.find('[data-section="docker"]').trigger("click");
+    expect(wrapper.find(".service-detail-panel").exists()).toBe(true);
+    expect(wrapper.find(".service-detail-panel").text()).toContain("jellyfin Details");
+  });
 });
