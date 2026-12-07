@@ -140,17 +140,24 @@ export class ServiceManager {
     id: string,
     input: { name?: string; externalId?: string }
   ): Promise<Service | null> {
-    const idx = this.services.findIndex((s) => s.id === id);
-    if (idx === -1) {
+    const existing = this.getServiceRecord(id);
+    if (!existing) {
       return null;
     }
 
     const updated: Service = {
-      ...this.services[idx],
+      ...existing,
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.externalId !== undefined ? { externalId: input.externalId } : {}),
     };
-    this.services[idx] = updated;
+    if (this.repository) {
+      this.repository.updateService(updated);
+    } else {
+      const idx = this.services.findIndex((s) => s.id === id);
+      if (idx !== -1) {
+        this.services[idx] = updated;
+      }
+    }
     this.eventBus?.publish("service.updated", {
       serviceId: updated.id,
       name: updated.name,

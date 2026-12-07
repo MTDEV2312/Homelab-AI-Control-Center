@@ -273,6 +273,22 @@ export class SqliteRepository implements ControlCenterRepository {
       );
   }
 
+  updateService(service: Service): void {
+    this.db
+      .prepare(
+        `UPDATE services
+         SET name = ?, external_id = ?, integration = ?, allowed_actions = ?
+         WHERE id = ?`
+      )
+      .run(
+        service.name,
+        service.externalId,
+        service.integration,
+        service.allowedActions ? JSON.stringify(service.allowedActions) : null,
+        service.id
+      );
+  }
+
   addHealthCheck(check: HealthCheckResult): void {
     this.db
       .prepare(

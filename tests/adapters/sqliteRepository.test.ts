@@ -250,4 +250,129 @@ describe("SqliteRepository", () => {
       envAdapters.repository?.close();
     }
   });
+
+  it("SqliteRepository persists updated service metadata across restarts while preserving linked health checks, incidents, and monitor links", async () => {
+    const dbPath = createTempDbPath();
+
+    const mockDocker = {
+      async getContainerStatus() {
+        return "running" as const;
+      },
+      async checkHealth() {
+        return { status: "healthy" as const, latencyMs: 15 };
+      },
+    };
+
+    const mockUptimeKuma = {
+      async getMonitors() {
+        return [
+          {
+            id: "mon-vw",
+            name: "Vaultwarden HTTPS",
+            status: "up" as const,
+            uptimePercent: 99.9,
+            latencyMs: 25,
+            heartbeats: [],
+          },
+        ];
+      },
+    };
+
+    const repo1 = new SqliteRepository(dbPath);
+    let repo1Closed = false;
+    try {
+      const app1 = buildApp({
+        authEnabled: false,
+        repository: repo1,
+        dockerClient: mockDocker,
+        uptimeKumaClient: mockUptimeKuma,
+      });
+
+      const srvRes = await app1.inject({
+        method: "POST",
+        url: "/api/services",
+        payload: {
+          name: "vaultwarden",
+          externalId: "vw-ctr",
+          integration: "docker",
+          allowedActions: ["restart"],
+        },
+      });
+      const service = srvRes.json();
+
+      expect(
+        (await app1.inject({ method: "POST", url: `/api/services/${service.id}/health-check` })).statusCode
+      ).toBe(200);
+
+      expect(
+        (
+          await app1.inject({
+            method: "POST",
+            url: "/api/incidents",
+            payload: { serviceId: service.id, title: "Slow response", severity: "low" },
+          })
+        ).statusCode
+      ).toBe(201);
+
+      expect(
+        (
+          await app1.inject({
+            method: "POST",
+            url: "/api/uptime-kuma/monitors/mon-vw/link",
+            payload: { serviceId: service.id },
+          })
+        ).statusCode
+      ).toBe(200);
+
+      const patchRes = await app1.inject({
+        method: "PATCH",
+        url: `/api/services/${service.id}`,
+        payload: { name: "Vaultwarden Prod", externalId: "vaultwarden-prod" },
+      });
+      expect(patchRes.statusCode).toBe(200);
+
+      repo1.close();
+      repo1Closed = true;
+
+      const repo2 = new SqliteRepository(dbPath);
+      try {
+        const app2 = buildApp({
+          authEnabled: false,
+          repository: repo2,
+          dockerClient: mockDocker,
+          uptimeKumaClient: mockUptimeKuma,
+        });
+
+        const listRes = await app2.inject({ method: "GET", url: "/api/services" });
+        expect(listRes.statusCode).toBe(200);
+        const servicesBody = listRes.json();
+        expect(servicesBody.services).toHaveLength(1);
+        expect(servicesBody.services[0]).toMatchObject({
+          id: service.id,
+          name: "Vaultwarden Prod",
+          externalId: "vaultwarden-prod",
+          allowedActions: ["restart"],
+        });
+        expect(servicesBody.services[0].uptimeKumaMonitor?.id).toBe("mon-vw");
+
+        const historyRes = await app2.inject({
+          method: "GET",
+          url: `/api/services/${service.id}/health-checks`,
+        });
+        expect(historyRes.json().history).toHaveLength(1);
+
+        const incidentsRes = await app2.inject({
+          method: "GET",
+          url: `/api/incidents?serviceId=${service.id}`,
+        });
+        expect(incidentsRes.json()).toHaveLength(1);
+      } finally {
+        repo2.close();
+      }
+    } finally {
+      if (!repo1Closed) {
+        repo1.close();
+      }
+    }
+  });
 });
