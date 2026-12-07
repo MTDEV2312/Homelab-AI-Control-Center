@@ -459,6 +459,12 @@ watch(serviceSearch, () => {
   servicePage.value = 1;
 });
 
+watch(totalServicePages, (maxPages) => {
+  if (servicePage.value > maxPages) {
+    servicePage.value = maxPages;
+  }
+});
+
 const serviceIncidents = computed(() =>
   props.incidents.filter((inc) => inc.serviceId === selectedService.value?.id)
 );
