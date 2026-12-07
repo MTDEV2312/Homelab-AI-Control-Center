@@ -753,4 +753,47 @@ describe("Dashboard component", () => {
     expect(row2Signals.exists()).toBe(true);
     expect(row2Signals.find(".service-latency").text()).toBe("18ms");
   });
+
+  it("preserves full container name in the DOM and exposes it via title attribute for long names alongside grouped optional badges", () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          {
+            id: "srv-long",
+            name: "homelab-ai-control-center-docker-proxy-1",
+            externalId: "proxy-1",
+            integration: "docker",
+            status: "unhealthy",
+            lastCheckedAt: "2026-12-07T00:28:14.037Z",
+            healthCheck: {
+              id: "hc-2",
+              serviceId: "srv-long",
+              status: "unhealthy",
+              latencyMs: 42,
+              checkedAt: "2026-12-07T00:28:14.037Z",
+            },
+            consecutiveFailures: 2,
+            uptimeKumaMonitor: {
+              id: "mon-proxy",
+              name: "Proxy",
+              status: "down",
+              uptimePercent: 95.5,
+              latencyMs: 42,
+              serviceId: "srv-long",
+              heartbeats: [],
+            },
+          },
+        ],
+      },
+    });
+
+    const nameEl = wrapper.find(".service-name");
+    expect(nameEl.text()).toBe("homelab-ai-control-center-docker-proxy-1");
+    expect(nameEl.attributes("title")).toBe("homelab-ai-control-center-docker-proxy-1");
+
+    const signalsEl = wrapper.find(".service-signals");
+    expect(signalsEl.find(".service-latency").text()).toBe("42ms");
+    expect(signalsEl.find(".service-failures").text()).toBe("2 failed");
+    expect(signalsEl.find(".service-kuma-badge").text()).toBe("Kuma: down (95.5%)");
+  });
 });

@@ -123,7 +123,7 @@
             class="service-item"
             @click="selectService(service)"
           >
-            <span class="service-name">{{ service.name }}</span>
+            <span class="service-name" :title="service.name">{{ service.name }}</span>
             <span class="service-integration">{{ service.integration }}</span>
             <span class="service-signals">
               <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
