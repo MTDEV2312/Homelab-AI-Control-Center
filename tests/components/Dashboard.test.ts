@@ -796,4 +796,50 @@ describe("Dashboard component", () => {
     expect(signalsEl.find(".service-failures").text()).toBe("2 failed");
     expect(signalsEl.find(".service-kuma-badge").text()).toBe("Kuma: down (95.5%)");
   });
+
+  it("filters Docker containers case-insensitively by name or container ID via an accessible search input", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          { id: "1", name: "bazarr", externalId: "bazarr-ctr", integration: "docker", status: "running" },
+          {
+            id: "2",
+            name: "homelab-ai-control-center-docker-proxy-1",
+            externalId: "proxy-2375",
+            integration: "docker",
+            status: "running",
+          },
+          {
+            id: "3",
+            name: "jellyseerr",
+            externalId: "media-requests-1",
+            integration: "docker",
+            status: "running",
+          },
+        ],
+      },
+    });
+
+    expect(wrapper.find('[role="search"]').exists()).toBe(true);
+    expect(wrapper.find('label[for="container-search"]').exists()).toBe(true);
+
+    const input = wrapper.find('input#container-search[type="search"][name="serviceSearch"]');
+    expect(input.exists()).toBe(true);
+    expect(input.attributes("autocorrect")).toBe("off");
+    expect(input.attributes("autocapitalize")).toBe("none");
+    expect(input.attributes("spellcheck")).toBe("false");
+
+    await input.setValue("PROXY");
+    let items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(1);
+    expect(items[0].text()).toContain("homelab-ai-control-center-docker-proxy-1");
+
+    await input.setValue("media-requests");
+    items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(1);
+    expect(items[0].text()).toContain("jellyseerr");
+
+    await input.setValue("");
+    expect(wrapper.findAll(".service-item")).toHaveLength(3);
+  });
 });

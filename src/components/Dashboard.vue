@@ -115,10 +115,24 @@
         </form>
       </section>
 
+      <div role="search" class="service-search">
+        <label for="container-search" class="service-search-label">Filter containers</label>
+        <input
+          id="container-search"
+          v-model="serviceSearch"
+          type="search"
+          name="serviceSearch"
+          placeholder="Search by container name or ID..."
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+        />
+      </div>
+
       <section class="service-list">
         <ul>
           <li
-            v-for="service in services"
+            v-for="service in filteredServices"
             :key="service.id"
             class="service-item"
             @click="selectService(service)"
@@ -392,6 +406,19 @@ const selectedService = computed(() =>
   props.services.find((s) => s.id === selectedId.value) ?? null
 );
 
+const serviceSearch = ref("");
+const filteredServices = computed(() => {
+  const query = serviceSearch.value.trim().toLowerCase();
+  if (!query) {
+    return props.services;
+  }
+  return props.services.filter(
+    (s) =>
+      s.name.toLowerCase().includes(query) ||
+      s.externalId.toLowerCase().includes(query)
+  );
+});
+
 const serviceIncidents = computed(() =>
   props.incidents.filter((inc) => inc.serviceId === selectedService.value?.id)
 );
@@ -475,6 +502,28 @@ function handleSubmit() {
 
 .service-list {
   container-type: inline-size;
+}
+
+.service-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-block-end: 0.9rem;
+}
+
+.service-search-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.service-search input {
+  font: inherit;
+}
+
+.service-search input:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
 }
 
 .service-item {
