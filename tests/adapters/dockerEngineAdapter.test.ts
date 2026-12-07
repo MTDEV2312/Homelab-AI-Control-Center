@@ -421,4 +421,18 @@ describe("DockerEngineAdapter", () => {
     const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
     expect(levels).toEqual(["info", "info", "warn", "warn", "error", "error"]);
   });
+
+  it("decodeDockerLogs falls back to error for unstructured stderr lines and preserves stdout keyword heuristics", () => {
+    const frames = [
+      frameDockerLog(2, "2026-12-06T19:03:00.000Z Fatal exception connecting to db\n"),
+      frameDockerLog(2, "2026-12-06T19:03:01.000Z unexpected failure\n"),
+      frameDockerLog(1, "2026-12-06T19:03:02.000Z Server started listening\n"),
+      frameDockerLog(1, "2026-12-06T19:03:03.000Z Cache warning: high eviction rate\n"),
+      frameDockerLog(1, "2026-12-06T19:03:04.000Z Unhandled exception in worker\n"),
+      frameDockerLog(1, "2026-12-06T19:03:05.000Z Information about startup\n"),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual(["error", "error", "info", "warn", "error", "info"]);
+  });
 });
