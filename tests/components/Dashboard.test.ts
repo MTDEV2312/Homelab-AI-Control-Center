@@ -541,4 +541,63 @@ describe("Dashboard component", () => {
     expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(false);
     expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(false);
   });
+
+  it("switches exclusively between Docker, Uptime Kuma, and n8n panels when clicking submenu tabs", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          {
+            id: "1",
+            name: "jellyfin",
+            externalId: "jellyfin-c",
+            integration: "docker",
+            status: "running",
+          },
+        ],
+        uptimeKumaMonitors: [
+          {
+            id: "mon-1",
+            name: "Media Portal",
+            status: "up",
+            uptimePercent: 99.9,
+            latencyMs: 25,
+            heartbeats: [],
+          },
+        ],
+        n8nWorkflows: [{ id: "wf-1", name: "Backup", active: true }],
+      },
+    });
+
+    const dockerTab = wrapper.find('[data-section="docker"]');
+    const kumaTab = wrapper.find('[data-section="uptime-kuma"]');
+    const n8nTab = wrapper.find('[data-section="n8n"]');
+
+    expect(wrapper.find(".service-list").exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(false);
+
+    await kumaTab.trigger("click");
+    expect(dockerTab.attributes("aria-selected")).toBe("false");
+    expect(kumaTab.attributes("aria-selected")).toBe("true");
+    expect(n8nTab.attributes("aria-selected")).toBe("false");
+    expect(wrapper.find(".service-list").exists()).toBe(false);
+    expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(false);
+
+    await n8nTab.trigger("click");
+    expect(dockerTab.attributes("aria-selected")).toBe("false");
+    expect(kumaTab.attributes("aria-selected")).toBe("false");
+    expect(n8nTab.attributes("aria-selected")).toBe("true");
+    expect(wrapper.find(".service-list").exists()).toBe(false);
+    expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(true);
+
+    await dockerTab.trigger("click");
+    expect(dockerTab.attributes("aria-selected")).toBe("true");
+    expect(kumaTab.attributes("aria-selected")).toBe("false");
+    expect(n8nTab.attributes("aria-selected")).toBe("false");
+    expect(wrapper.find(".service-list").exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "UptimeKumaMonitors" }).exists()).toBe(false);
+    expect(wrapper.findComponent({ name: "N8nWorkflows" }).exists()).toBe(false);
+  });
 });
