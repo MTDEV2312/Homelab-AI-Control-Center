@@ -1017,4 +1017,30 @@ describe("Dashboard component", () => {
     expect(items[0].text()).toContain("svc-1");
     expect(wrapper.find(".list-pagination").exists()).toBe(false);
   });
+
+  it("renders the container detail panel inline inside the selected container card instead of at the bottom of the list", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          { id: "1", name: "alpha", externalId: "alpha-ctr", integration: "docker", status: "running" },
+          { id: "2", name: "beta", externalId: "beta-ctr", integration: "docker", status: "running" },
+          { id: "3", name: "gamma", externalId: "gamma-ctr", integration: "docker", status: "running" },
+        ],
+      },
+    });
+
+    await wrapper.findAll(".service-item")[0].trigger("click");
+
+    const entries = wrapper.findAll("li.service-entry");
+    expect(entries).toHaveLength(3);
+    expect(entries[0].find(".service-detail-panel").exists()).toBe(true);
+    expect(entries[0].find(".service-detail-panel").text()).toContain("alpha Details");
+    expect(entries[1].find(".service-detail-panel").exists()).toBe(false);
+    expect(entries[2].find(".service-detail-panel").exists()).toBe(false);
+    expect(wrapper.findAll(".service-detail-panel")).toHaveLength(1);
+
+    expect(entries[0].find(".service-item").attributes("aria-expanded")).toBe("true");
+    expect(entries[1].find(".service-item").attributes("aria-expanded")).toBe("false");
+    expect(entries[2].find(".service-item").attributes("aria-expanded")).toBe("false");
+  });
 });
