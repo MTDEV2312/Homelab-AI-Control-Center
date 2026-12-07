@@ -40,6 +40,36 @@ export async function registerServicesRoutes(
     return result;
   });
 
+  app.patch<{
+    Params: { id: string };
+    Body: { name?: unknown; externalId?: unknown };
+  }>("/api/services/:id", async (request, reply) => {
+    const body = request.body ?? {};
+    if (body.name === undefined && body.externalId === undefined) {
+      return reply.status(400).send({ error: "At least one of name or externalId is required" });
+    }
+
+    const patch: { name?: string; externalId?: string } = {};
+    if (body.name !== undefined) {
+      if (typeof body.name !== "string" || body.name.trim().length === 0) {
+        return reply.status(400).send({ error: "Service name cannot be empty" });
+      }
+      patch.name = body.name.trim();
+    }
+    if (body.externalId !== undefined) {
+      if (typeof body.externalId !== "string" || body.externalId.trim().length === 0) {
+        return reply.status(400).send({ error: "Container ID / Name cannot be empty" });
+      }
+      patch.externalId = body.externalId.trim();
+    }
+
+    const updated = await serviceManager.update(request.params.id, patch);
+    if (!updated) {
+      return reply.status(404).send({ message: "Service not found" });
+    }
+    return updated;
+  });
+
   app.get<{ Params: { id: string }; Querystring: LogFilterOptions }>(
     "/api/services/:id/logs",
     async (request, reply) => {

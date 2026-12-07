@@ -136,6 +136,29 @@ export class ServiceManager {
     return newService;
   }
 
+  async update(
+    id: string,
+    input: { name?: string; externalId?: string }
+  ): Promise<Service | null> {
+    const idx = this.services.findIndex((s) => s.id === id);
+    if (idx === -1) {
+      return null;
+    }
+
+    const updated: Service = {
+      ...this.services[idx],
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.externalId !== undefined ? { externalId: input.externalId } : {}),
+    };
+    this.services[idx] = updated;
+    this.eventBus?.publish("service.updated", {
+      serviceId: updated.id,
+      name: updated.name,
+      externalId: updated.externalId,
+    });
+    return updated;
+  }
+
   async list(): Promise<ServicesListResult> {
     let online = 0;
     let unhealthy = 0;

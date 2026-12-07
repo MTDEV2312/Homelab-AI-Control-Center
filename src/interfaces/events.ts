@@ -1,6 +1,7 @@
 export type ControlCenterEventType =
   | "connected"
   | "service.registered"
+  | "service.updated"
   | "health.checked"
   | "operation.requested"
   | "operation.confirmed"

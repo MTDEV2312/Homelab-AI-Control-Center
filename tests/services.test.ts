@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildApp } from "../src/app.ts";
+import { buildApp, EventBus } from "../src/app.ts";
 
 describe("POST /api/services", () => {
   it("registers a valid Docker service", async () => {
@@ -492,5 +492,90 @@ describe("GET /api/services/:id/health-checks", () => {
       latencyMs: 120,
       errorCode: "TIMEOUT",
     });
+  });
+});
+
+describe("PATCH /api/services/:id", () => {
+  it("PATCH /api/services/:id updates a registered service's name and externalId, publishes service.updated, rejects blank input (400), and returns 404 for unknown IDs", async () => {
+    const eventBus = new EventBus();
+    const published: { type: string; data: Record<string, unknown> }[] = [];
+    eventBus.subscribe((event) => {
+      published.push({ type: event.type, data: event.data });
+    });
+
+    const mockDocker = {
+      getContainerStatus: async (containerId: string) =>
+        containerId === "jellyfin-v2" ? ("running" as const) : ("stopped" as const),
+    };
+
+    const app = buildApp({ authEnabled: false, eventBus, dockerClient: mockDocker });
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/services",
+      payload: { name: "jellyfin", externalId: "jellyfin-v1", integration: "docker" },
+    });
+    const created = createRes.json();
+
+    const patchRes = await app.inject({
+      method: "PATCH",
+      url: `/api/services/${created.id}`,
+      payload: { name: "  Jellyfin Media  ", externalId: "  jellyfin-v2  " },
+    });
+
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json()).toMatchObject({
+      id: created.id,
+      name: "Jellyfin Media",
+      externalId: "jellyfin-v2",
+      integration: "docker",
+      createdAt: created.createdAt,
+    });
+
+    expect(published).toContainEqual({
+      type: "service.updated",
+      data: {
+        serviceId: created.id,
+        name: "Jellyfin Media",
+        externalId: "jellyfin-v2",
+      },
+    });
+
+    const listRes = await app.inject({ method: "GET", url: "/api/services" });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().services[0]).toMatchObject({
+      id: created.id,
+      name: "Jellyfin Media",
+      externalId: "jellyfin-v2",
+      status: "running",
+    });
+
+    const blankNameRes = await app.inject({
+      method: "PATCH",
+      url: `/api/services/${created.id}`,
+      payload: { name: "   " },
+    });
+    expect(blankNameRes.statusCode).toBe(400);
+
+    const blankExtRes = await app.inject({
+      method: "PATCH",
+      url: `/api/services/${created.id}`,
+      payload: { externalId: "" },
+    });
+    expect(blankExtRes.statusCode).toBe(400);
+
+    const emptyRes = await app.inject({
+      method: "PATCH",
+      url: `/api/services/${created.id}`,
+      payload: {},
+    });
+    expect(emptyRes.statusCode).toBe(400);
+
+    const notFoundRes = await app.inject({
+      method: "PATCH",
+      url: "/api/services/non-existent-id",
+      payload: { name: "foo" },
+    });
+    expect(notFoundRes.statusCode).toBe(404);
   });
 });
