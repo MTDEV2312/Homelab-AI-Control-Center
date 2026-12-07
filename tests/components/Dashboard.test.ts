@@ -1043,4 +1043,30 @@ describe("Dashboard component", () => {
     expect(entries[1].find(".service-item").attributes("aria-expanded")).toBe("false");
     expect(entries[2].find(".service-item").attributes("aria-expanded")).toBe("false");
   });
+
+  it("moves the inline detail panel to the newly selected container when another card is clicked", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          { id: "1", name: "alpha", externalId: "alpha-ctr", integration: "docker", status: "running" },
+          { id: "2", name: "beta", externalId: "beta-ctr", integration: "docker", status: "running" },
+          { id: "3", name: "gamma", externalId: "gamma-ctr", integration: "docker", status: "running" },
+        ],
+      },
+    });
+
+    const entries = wrapper.findAll("li.service-entry");
+    await entries[0].find(".service-item").trigger("click");
+    expect(entries[0].find(".service-detail-panel").text()).toContain("alpha Details");
+    expect(entries[1].find(".service-detail-panel").exists()).toBe(false);
+
+    await entries[1].find(".service-item").trigger("click");
+    expect(entries[0].find(".service-detail-panel").exists()).toBe(false);
+    expect(entries[0].find(".service-item").attributes("aria-expanded")).toBe("false");
+    expect(entries[1].find(".service-detail-panel").exists()).toBe(true);
+    expect(entries[1].find(".service-detail-panel").text()).toContain("beta Details");
+    expect(entries[1].find(".service-item").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.findAll(".service-detail-panel")).toHaveLength(1);
+    expect((wrapper.emitted("selectService")?.[1]?.[0] as { id: string }).id).toBe("2");
+  });
 });
