@@ -274,7 +274,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import ServiceLogs from "./ServiceLogs.vue";
 import ServiceHealth from "./ServiceHealth.vue";
 import AiAssistant from "./AiAssistant.vue";
@@ -453,6 +453,10 @@ const totalServicePages = computed(() =>
 const paginatedServices = computed(() => {
   const start = (servicePage.value - 1) * SERVICE_PAGE_SIZE;
   return filteredServices.value.slice(start, start + SERVICE_PAGE_SIZE);
+});
+
+watch(serviceSearch, () => {
+  servicePage.value = 1;
 });
 
 const serviceIncidents = computed(() =>

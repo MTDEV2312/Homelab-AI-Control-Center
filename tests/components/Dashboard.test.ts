@@ -955,4 +955,35 @@ describe("Dashboard component", () => {
     expect(singlePage.findAll(".service-item")).toHaveLength(10);
     expect(singlePage.find(".list-pagination").exists()).toBe(false);
   });
+
+  it("resets pagination to page 1 when the container search query changes", async () => {
+    const services = Array.from({ length: 22 }, (_, idx) => ({
+      id: `id-${idx + 1}`,
+      name: `svc-${idx + 1}`,
+      externalId: `ctr-${idx + 1}`,
+      integration: "docker",
+      status: "running" as const,
+    }));
+
+    const wrapper = mount(Dashboard, { props: { services } });
+
+    await wrapper.find('[data-action="next-page"]').trigger("click");
+    expect(wrapper.find(".list-pagination").text()).toContain("2 / 3");
+
+    const searchInput = wrapper.find("input#container-search");
+    await searchInput.setValue("svc-1");
+
+    expect(wrapper.find(".list-pagination").text()).toContain("1–10 of 11");
+    expect(wrapper.find(".list-pagination").text()).toContain("1 / 2");
+    const items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(10);
+    expect(items[0].text()).toContain("svc-1");
+
+    await wrapper.find('[data-action="next-page"]').trigger("click");
+    expect(wrapper.find(".list-pagination").text()).toContain("2 / 2");
+
+    await searchInput.setValue("svc-2");
+    expect(wrapper.findAll(".service-item")).toHaveLength(4);
+    expect(wrapper.find(".list-pagination").exists()).toBe(false);
+  });
 });
