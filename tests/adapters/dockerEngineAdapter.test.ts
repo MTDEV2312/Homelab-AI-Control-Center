@@ -435,4 +435,51 @@ describe("DockerEngineAdapter", () => {
     const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
     expect(levels).toEqual(["error", "error", "info", "warn", "error", "info"]);
   });
+
+  it("getContainerLogs and streamContainerLogs preserve structured stderr log levels end to end", async () => {
+    const frames = [
+      frameDockerLog(
+        2,
+        '2026-12-06T19:04:00.000Z time="2026-12-06T19:04:00Z" level=info msg="Unable to update container: Error response from daemon"\n'
+      ),
+      frameDockerLog(2, '2026-12-06T19:04:01.000Z {"level":"warn","msg":"High latency"}\n'),
+      frameDockerLog(2, "2026-12-06T19:04:02.000Z [INFO] Session done\n"),
+      frameDockerLog(2, "2026-12-06T19:04:03.000Z unexpected panic in child process\n"),
+    ];
+    const bodyBuffer = Buffer.concat(frames);
+
+    const baseUrl = await startMockDockerServer((req, res) => {
+      if (req.url?.startsWith("/containers/watchtower/logs?")) {
+        res.writeHead(200, { "Content-Type": "application/vnd.docker.multiplexed-stream" });
+        res.end(bodyBuffer);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    const adapter = new DockerEngineAdapter({ baseUrl });
+
+    const snapshot = await adapter.getContainerLogs("watchtower");
+    expect(snapshot.map((entry) => entry.level)).toEqual(["info", "warn", "info", "error"]);
+
+    const streamed: { level: string }[] = [];
+    let ended = false;
+    const stop = adapter.streamContainerLogs(
+      "watchtower",
+      (entry) => streamed.push(entry),
+      {
+        onEnd: () => {
+          ended = true;
+        },
+      }
+    );
+
+    await new Promise<void>((resolve) => {
+      const check = () => (ended ? resolve() : setTimeout(check, 10));
+      check();
+    });
+    stop();
+
+    expect(streamed.map((entry) => entry.level)).toEqual(["info", "warn", "info", "error"]);
+  });
 });
