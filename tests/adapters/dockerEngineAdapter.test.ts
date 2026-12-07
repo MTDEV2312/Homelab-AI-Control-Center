@@ -391,4 +391,20 @@ describe("DockerEngineAdapter", () => {
     const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
     expect(levels).toEqual(["info", "info", "info", "warn", "warn", "error", "error"]);
   });
+
+  it("decodeDockerLogs classifies JSON structured stderr logs by explicit level", () => {
+    const frames = [
+      frameDockerLog(
+        2,
+        '2026-12-06T19:01:00.000Z {"level":"info","msg":"Sync finished with Error count 0"}\n'
+      ),
+      frameDockerLog(2, '2026-12-06T19:01:01.000Z {"level": "DEBUG", "msg": "verbose payload"}\n'),
+      frameDockerLog(2, '2026-12-06T19:01:02.000Z {"level":"warn","msg":"High memory"}\n'),
+      frameDockerLog(2, '2026-12-06T19:01:03.000Z {"level":"WARNING","msg":"Slow query"}\n'),
+      frameDockerLog(2, '2026-12-06T19:01:04.000Z {"level":"critical","msg":"Disk full"}\n'),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual(["info", "info", "warn", "warn", "error"]);
+  });
 });
