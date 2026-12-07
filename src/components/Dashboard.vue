@@ -145,30 +145,40 @@
             Clear search
           </button>
         </div>
-        <ul v-else>
-          <li
-            v-for="service in filteredServices"
-            :key="service.id"
-            class="service-item"
-            @click="selectService(service)"
-          >
-            <span class="service-name" :title="service.name">{{ service.name }}</span>
-            <span class="service-integration">{{ service.integration }}</span>
-            <span class="service-signals">
-              <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
-              <span v-if="service.consecutiveFailures" class="service-failures">{{ service.consecutiveFailures }} failed</span>
-              <span
-                v-if="service.uptimeKumaMonitor"
-                class="service-kuma-badge"
-                :class="service.uptimeKumaMonitor.status"
-              >
-                Kuma: {{ service.uptimeKumaMonitor.status }} ({{ service.uptimeKumaMonitor.uptimePercent }}%)
+        <template v-else>
+          <ul>
+            <li
+              v-for="service in paginatedServices"
+              :key="service.id"
+              class="service-item"
+              @click="selectService(service)"
+            >
+              <span class="service-name" :title="service.name">{{ service.name }}</span>
+              <span class="service-integration">{{ service.integration }}</span>
+              <span class="service-signals">
+                <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
+                <span v-if="service.consecutiveFailures" class="service-failures">{{ service.consecutiveFailures }} failed</span>
+                <span
+                  v-if="service.uptimeKumaMonitor"
+                  class="service-kuma-badge"
+                  :class="service.uptimeKumaMonitor.status"
+                >
+                  Kuma: {{ service.uptimeKumaMonitor.status }} ({{ service.uptimeKumaMonitor.uptimePercent }}%)
+                </span>
               </span>
-            </span>
-            <span class="service-status" :class="service.status">{{ service.status }}</span>
-            <span class="service-checked">{{ service.lastCheckedAt }}</span>
-          </li>
-        </ul>
+              <span class="service-status" :class="service.status">{{ service.status }}</span>
+              <span class="service-checked">{{ service.lastCheckedAt }}</span>
+            </li>
+          </ul>
+          <ListPagination
+            :current-page="servicePage"
+            :total-pages="totalServicePages"
+            :total-items="filteredServices.length"
+            :page-size="SERVICE_PAGE_SIZE"
+            label="Containers"
+            @update:page="(page) => (servicePage = page)"
+          />
+        </template>
       </section>
 
       <aside v-if="selectedService" class="service-detail-panel">
@@ -272,6 +282,7 @@ import ServiceOperations from "./ServiceOperations.vue";
 import ServiceIncidents from "./ServiceIncidents.vue";
 import UptimeKumaMonitors from "./UptimeKumaMonitors.vue";
 import N8nWorkflows from "./N8nWorkflows.vue";
+import ListPagination from "./ListPagination.vue";
 import type { LogEntry, LogLevel, HealthCheckResult } from "../interfaces/service.ts";
 import type { DiagnosticResponse } from "../interfaces/assistant.ts";
 import type { OperationAction, PendingOperation, AuditEntry } from "../interfaces/operation.ts";
@@ -432,6 +443,16 @@ const filteredServices = computed(() => {
       s.name.toLowerCase().includes(query) ||
       s.externalId.toLowerCase().includes(query)
   );
+});
+
+const SERVICE_PAGE_SIZE = 10;
+const servicePage = ref(1);
+const totalServicePages = computed(() =>
+  Math.max(1, Math.ceil(filteredServices.value.length / SERVICE_PAGE_SIZE))
+);
+const paginatedServices = computed(() => {
+  const start = (servicePage.value - 1) * SERVICE_PAGE_SIZE;
+  return filteredServices.value.slice(start, start + SERVICE_PAGE_SIZE);
 });
 
 const serviceIncidents = computed(() =>

@@ -896,4 +896,63 @@ describe("Dashboard component", () => {
     expect(summaryText).toContain("Unhealthy: 1");
     expect(wrapper.find('[data-section="docker"] .tab-count').text()).toBe("3");
   });
+
+  it("paginates Docker containers to 10 per page, navigates with Next and Prev, and hides controls for single-page lists", async () => {
+    const makeServices = (count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `id-${idx + 1}`,
+        name: `svc-${idx + 1}`,
+        externalId: `ctr-${idx + 1}`,
+        integration: "docker",
+        status: "running" as const,
+      }));
+
+    const wrapper = mount(Dashboard, {
+      props: { services: makeServices(22) },
+    });
+
+    let items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(10);
+    expect(items[0].text()).toContain("svc-1");
+    expect(items[9].text()).toContain("svc-10");
+
+    const pagination = wrapper.find(".list-pagination");
+    expect(pagination.exists()).toBe(true);
+    expect(pagination.text()).toContain("1–10 of 22");
+    expect(pagination.text()).toContain("1 / 3");
+    expect(pagination.find('[data-action="prev-page"]').attributes("disabled")).toBeDefined();
+    expect(pagination.find('[data-action="next-page"]').attributes("disabled")).toBeUndefined();
+
+    await pagination.find('[data-action="next-page"]').trigger("click");
+    items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(10);
+    expect(items[0].text()).toContain("svc-11");
+    expect(items[9].text()).toContain("svc-20");
+    expect(pagination.text()).toContain("11–20 of 22");
+    expect(pagination.text()).toContain("2 / 3");
+    expect(pagination.find('[data-action="prev-page"]').attributes("disabled")).toBeUndefined();
+    expect(pagination.find('[data-action="next-page"]').attributes("disabled")).toBeUndefined();
+
+    await pagination.find('[data-action="next-page"]').trigger("click");
+    items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(2);
+    expect(items[0].text()).toContain("svc-21");
+    expect(items[1].text()).toContain("svc-22");
+    expect(pagination.text()).toContain("21–22 of 22");
+    expect(pagination.text()).toContain("3 / 3");
+    expect(pagination.find('[data-action="prev-page"]').attributes("disabled")).toBeUndefined();
+    expect(pagination.find('[data-action="next-page"]').attributes("disabled")).toBeDefined();
+
+    await pagination.find('[data-action="prev-page"]').trigger("click");
+    items = wrapper.findAll(".service-item");
+    expect(items).toHaveLength(10);
+    expect(items[0].text()).toContain("svc-11");
+    expect(pagination.text()).toContain("11–20 of 22");
+
+    const singlePage = mount(Dashboard, {
+      props: { services: makeServices(10) },
+    });
+    expect(singlePage.findAll(".service-item")).toHaveLength(10);
+    expect(singlePage.find(".list-pagination").exists()).toBe(false);
+  });
 });
