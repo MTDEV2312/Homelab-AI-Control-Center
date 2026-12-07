@@ -45,6 +45,14 @@ function inferLogLevel(streamType: 1 | 2, message: string): LogLevel {
     return normalizeStructuredLevel(jsonMatch[1]);
   }
 
+  const prefixMatch =
+    /^\[?(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)\]?[\s:|-]/i.exec(
+      message
+    );
+  if (prefixMatch) {
+    return normalizeStructuredLevel(prefixMatch[1]);
+  }
+
   if (streamType === 2 || /\b(error|fatal|exception)\b/i.test(message)) {
     return "error";
   }

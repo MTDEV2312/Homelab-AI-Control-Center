@@ -407,4 +407,18 @@ describe("DockerEngineAdapter", () => {
     const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
     expect(levels).toEqual(["info", "info", "warn", "warn", "error"]);
   });
+
+  it("decodeDockerLogs classifies bracketed and leading level prefixes on stderr by explicit level", () => {
+    const frames = [
+      frameDockerLog(2, "2026-12-06T19:02:00.000Z [INFO] Completed sync with 0 Error responses\n"),
+      frameDockerLog(2, "2026-12-06T19:02:01.000Z DEBUG - Starting worker loop\n"),
+      frameDockerLog(2, "2026-12-06T19:02:02.000Z WARN: Retrying connection\n"),
+      frameDockerLog(2, "2026-12-06T19:02:03.000Z [warning] Disk usage at 85%\n"),
+      frameDockerLog(2, "2026-12-06T19:02:04.000Z [ERROR] Database refused connection\n"),
+      frameDockerLog(2, "2026-12-06T19:02:05.000Z CRITICAL| Out of memory\n"),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual(["info", "info", "warn", "warn", "error", "error"]);
+  });
 });
