@@ -1069,4 +1069,31 @@ describe("Dashboard component", () => {
     expect(wrapper.findAll(".service-detail-panel")).toHaveLength(1);
     expect((wrapper.emitted("selectService")?.[1]?.[0] as { id: string }).id).toBe("2");
   });
+
+  it("collapses the inline detail panel and emits deselectService when clicking the active container card again or clicking close", async () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          { id: "1", name: "alpha", externalId: "alpha-ctr", integration: "docker", status: "running" },
+          { id: "2", name: "beta", externalId: "beta-ctr", integration: "docker", status: "running" },
+        ],
+      },
+    });
+
+    const entries = wrapper.findAll("li.service-entry");
+    await entries[0].find(".service-item").trigger("click");
+    expect(entries[0].find(".service-detail-panel").exists()).toBe(true);
+
+    await entries[0].find(".service-item").trigger("click");
+    expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+    expect(entries[0].find(".service-item").attributes("aria-expanded")).toBe("false");
+    expect(wrapper.emitted("deselectService")).toHaveLength(1);
+
+    await entries[1].find(".service-item").trigger("click");
+    expect(entries[1].find(".service-detail-panel").exists()).toBe(true);
+
+    await entries[1].find(".close-btn").trigger("click");
+    expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+    expect(wrapper.emitted("deselectService")).toHaveLength(2);
+  });
 });

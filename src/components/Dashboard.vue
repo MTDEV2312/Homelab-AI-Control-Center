@@ -480,6 +480,10 @@ const serviceIncidents = computed(() =>
 );
 
 function selectService(service: ServiceItem) {
+  if (selectedId.value === service.id) {
+    closeServiceDetail();
+    return;
+  }
   selectedId.value = service.id;
   emit("selectService", service);
 }
