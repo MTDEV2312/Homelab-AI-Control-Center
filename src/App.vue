@@ -1131,9 +1131,6 @@ ul {
   margin: 0;
 }
 .service-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   background: #1e293b;
   padding: 0.75rem 1rem;
   margin-bottom: 0.5rem;
@@ -1157,6 +1154,7 @@ ul {
   border: 1px solid #334155;
   color: #94a3b8;
   font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
   padding: 0.15rem 0.4rem;
   border-radius: 4px;
 }

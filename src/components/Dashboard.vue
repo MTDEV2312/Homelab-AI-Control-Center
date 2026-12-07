@@ -125,14 +125,16 @@
           >
             <span class="service-name">{{ service.name }}</span>
             <span class="service-integration">{{ service.integration }}</span>
-            <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
-            <span v-if="service.consecutiveFailures" class="service-failures">{{ service.consecutiveFailures }} failed</span>
-            <span
-              v-if="service.uptimeKumaMonitor"
-              class="service-kuma-badge"
-              :class="service.uptimeKumaMonitor.status"
-            >
-              Kuma: {{ service.uptimeKumaMonitor.status }} ({{ service.uptimeKumaMonitor.uptimePercent }}%)
+            <span class="service-signals">
+              <span v-if="service.healthCheck" class="service-latency">{{ service.healthCheck.latencyMs }}ms</span>
+              <span v-if="service.consecutiveFailures" class="service-failures">{{ service.consecutiveFailures }} failed</span>
+              <span
+                v-if="service.uptimeKumaMonitor"
+                class="service-kuma-badge"
+                :class="service.uptimeKumaMonitor.status"
+              >
+                Kuma: {{ service.uptimeKumaMonitor.status }} ({{ service.uptimeKumaMonitor.uptimePercent }}%)
+              </span>
             </span>
             <span class="service-status" :class="service.status">{{ service.status }}</span>
             <span class="service-checked">{{ service.lastCheckedAt }}</span>
@@ -469,5 +471,75 @@ function handleSubmit() {
   background: #1e293b;
   color: #cbd5e1;
   border: 1px solid #334155;
+}
+
+.service-list {
+  container-type: inline-size;
+}
+
+.service-item {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1.7fr) 4.75rem minmax(0, 1fr) 6.5rem 13.5rem;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.35rem;
+}
+
+.service-name {
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.service-integration {
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.service-signals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-inline-size: 0;
+}
+
+.service-status {
+  justify-self: center;
+  min-inline-size: 5.5rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.service-checked {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+@container (inline-size < 720px) {
+  .service-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .service-integration {
+    justify-self: end;
+  }
+
+  .service-signals {
+    grid-column: 1 / -1;
+  }
+
+  .service-status {
+    justify-self: start;
+  }
+
+  .service-checked {
+    justify-self: end;
+  }
 }
 </style>

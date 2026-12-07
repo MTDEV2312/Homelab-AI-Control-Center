@@ -697,4 +697,60 @@ describe("Dashboard component", () => {
     expect(wrapper.find(".service-detail-panel").exists()).toBe(true);
     expect(wrapper.find(".service-detail-panel").text()).toContain("jellyfin Details");
   });
+
+  it("renders every container row with consistent aligned column slots including a dedicated signals cell even when optional badges are absent", () => {
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [
+          {
+            id: "1",
+            name: "bazarr",
+            externalId: "bazarr",
+            integration: "docker",
+            status: "running",
+            lastCheckedAt: "2026-12-07T00:28:14.036Z",
+          },
+          {
+            id: "2",
+            name: "homelab-ai-control-center-docker-proxy-1",
+            externalId: "proxy",
+            integration: "docker",
+            status: "running",
+            lastCheckedAt: "2026-12-07T00:28:14.037Z",
+            healthCheck: {
+              id: "hc-1",
+              serviceId: "2",
+              status: "healthy",
+              latencyMs: 18,
+              checkedAt: "2026-12-07T00:28:14.037Z",
+            },
+          },
+        ],
+      },
+    });
+
+    const rows = wrapper.findAll(".service-item");
+    expect(rows).toHaveLength(2);
+
+    for (const row of rows) {
+      const childClasses = Array.from(row.element.children).map((el) => el.classList[0]);
+      expect(childClasses).toEqual([
+        "service-name",
+        "service-integration",
+        "service-signals",
+        "service-status",
+        "service-checked",
+      ]);
+    }
+
+    const row1Signals = rows[0].find(".service-signals");
+    expect(row1Signals.exists()).toBe(true);
+    expect(row1Signals.find(".service-latency").exists()).toBe(false);
+    expect(row1Signals.find(".service-failures").exists()).toBe(false);
+    expect(row1Signals.find(".service-kuma-badge").exists()).toBe(false);
+
+    const row2Signals = rows[1].find(".service-signals");
+    expect(row2Signals.exists()).toBe(true);
+    expect(row2Signals.find(".service-latency").text()).toBe("18ms");
+  });
 });
