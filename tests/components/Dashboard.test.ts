@@ -1173,4 +1173,65 @@ describe("Dashboard component", () => {
     ]);
     expect(wrapper.find(".service-edit-form").exists()).toBe(false);
   });
+
+  it("allows admins to delete a registered container via inline confirmation, supports cancel, and hides delete controls for non-admins", async () => {
+    const baseService = {
+      id: "srv-1",
+      name: "bazarr",
+      externalId: "bazarr-ctr",
+      integration: "docker",
+      status: "running" as const,
+    };
+
+    for (const role of ["operator", "viewer"] as const) {
+      const nonAdmin = mount(Dashboard, {
+        props: {
+          services: [baseService],
+          currentUser: {
+            id: `u-${role}`,
+            username: role,
+            role,
+            disabled: false,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+          },
+        },
+      });
+      await nonAdmin.find(".service-item").trigger("click");
+      expect(nonAdmin.find('[data-action="delete-service"]').exists()).toBe(false);
+    }
+
+    const wrapper = mount(Dashboard, {
+      props: {
+        services: [baseService],
+        currentUser: {
+          id: "u-admin",
+          username: "admin",
+          role: "admin",
+          disabled: false,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      },
+    });
+
+    await wrapper.find(".service-item").trigger("click");
+    await wrapper.find('[data-action="delete-service"]').trigger("click");
+
+    const confirmBox = wrapper.find('.service-delete-confirm[role="alert"]');
+    expect(confirmBox.exists()).toBe(true);
+    expect(confirmBox.text()).toContain("bazarr");
+    expect(confirmBox.text()).toContain("does not stop or delete the Docker container");
+    expect(wrapper.emitted("deleteService")).toBeFalsy();
+
+    await wrapper.find('[data-action="cancel-delete-service"]').trigger("click");
+    expect(wrapper.find(".service-delete-confirm").exists()).toBe(false);
+    expect(wrapper.emitted("deleteService")).toBeFalsy();
+
+    await wrapper.find('[data-action="delete-service"]').trigger("click");
+    await wrapper.find('[data-action="confirm-delete-service"]').trigger("click");
+
+    expect(wrapper.emitted("deleteService")).toEqual([["srv-1"]]);
+    expect(wrapper.find(".service-delete-confirm").exists()).toBe(false);
+  });
 });

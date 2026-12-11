@@ -192,6 +192,15 @@
                     >
                       Edit
                     </button>
+                    <button
+                      v-if="(!currentUser || currentUser.role === 'admin') && confirmingDeleteServiceId !== selectedService.id"
+                      type="button"
+                      class="delete-service-btn"
+                      data-action="delete-service"
+                      @click="requestDeleteService(selectedService.id)"
+                    >
+                      Delete
+                    </button>
                     <button type="button" class="close-btn" @click="closeServiceDetail">✕</button>
                   </div>
                 </div>
@@ -242,6 +251,33 @@
                     </button>
                   </div>
                 </form>
+                <div
+                  v-if="confirmingDeleteServiceId === selectedService.id"
+                  class="service-delete-confirm"
+                  role="alert"
+                >
+                  <p>
+                    Remove <strong>{{ selectedService.name }}</strong> from the control center? This does not stop or delete the Docker container on the host.
+                  </p>
+                  <div class="service-delete-actions">
+                    <button
+                      type="button"
+                      class="confirm-delete-btn"
+                      data-action="confirm-delete-service"
+                      @click="confirmDeleteService(selectedService.id)"
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      class="cancel-edit-btn"
+                      data-action="cancel-delete-service"
+                      @click="cancelDeleteService"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
                 <p>Container: {{ selectedService.externalId }}</p>
                 <p>Status: {{ selectedService.status }}</p>
 
@@ -448,6 +484,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: "registerService", payload: { name: string; externalId: string; integration: string }): void;
   (e: "updateService", id: string, payload: { name: string; externalId: string }): void;
+  (e: "deleteService", id: string): void;
   (e: "selectService", service: ServiceItem): void;
   (e: "deselectService"): void;
   (e: "filterLogs", filters: { query: string; level?: LogLevel }): void;
@@ -541,8 +578,10 @@ const serviceIncidents = computed(() =>
 const editingServiceId = ref<string | null>(null);
 const editForm = ref({ name: "", externalId: "" });
 const editValidationError = ref<string | null>(null);
+const confirmingDeleteServiceId = ref<string | null>(null);
 
 function startEditingService(service: ServiceItem) {
+  confirmingDeleteServiceId.value = null;
   editingServiceId.value = service.id;
   editForm.value = { name: service.name, externalId: service.externalId };
   editValidationError.value = null;
@@ -551,6 +590,21 @@ function startEditingService(service: ServiceItem) {
 function cancelEditingService() {
   editingServiceId.value = null;
   editValidationError.value = null;
+}
+
+function requestDeleteService(id: string) {
+  editingServiceId.value = null;
+  editValidationError.value = null;
+  confirmingDeleteServiceId.value = id;
+}
+
+function cancelDeleteService() {
+  confirmingDeleteServiceId.value = null;
+}
+
+function confirmDeleteService(id: string) {
+  confirmingDeleteServiceId.value = null;
+  emit("deleteService", id);
 }
 
 function handleEditSubmit() {
@@ -573,6 +627,7 @@ function selectService(service: ServiceItem) {
   }
   editingServiceId.value = null;
   editValidationError.value = null;
+  confirmingDeleteServiceId.value = null;
   selectedId.value = service.id;
   emit("selectService", service);
 }
@@ -580,6 +635,7 @@ function selectService(service: ServiceItem) {
 function closeServiceDetail() {
   editingServiceId.value = null;
   editValidationError.value = null;
+  confirmingDeleteServiceId.value = null;
   selectedId.value = null;
   emit("deselectService");
 }
@@ -860,5 +916,45 @@ function handleSubmit() {
 
 .cancel-edit-btn:hover {
   background: #475569;
+}
+
+.delete-service-btn {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+  background: #991b1b;
+}
+
+.delete-service-btn:hover,
+.confirm-delete-btn:hover {
+  background: #b91c1c;
+}
+
+.delete-service-btn:focus-visible,
+.service-delete-actions button:focus-visible {
+  outline: 2px solid #fca5a5;
+  outline-offset: 2px;
+}
+
+.service-delete-confirm {
+  margin-block: 0.75rem 1rem;
+  padding: 0.9rem 1rem;
+  background: #450a0a;
+  border: 1px solid #dc2626;
+  border-radius: 6px;
+  color: #fecaca;
+}
+
+.service-delete-confirm p {
+  margin: 0 0 0.75rem 0;
+  font-size: 0.9rem;
+}
+
+.service-delete-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.confirm-delete-btn {
+  background: #991b1b;
 }
 </style>
