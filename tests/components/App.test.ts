@@ -634,4 +634,209 @@ describe("App live log streaming & stopped container stability", () => {
 
     expect(executionRequests).toContain("/api/n8n/executions?workflowId=wf-2&status=error");
   });
+
+  it("wires n8n execution review and reopen actions, unreviewedOnly filter, and n8n.execution.reviewed SSE refresh in App", async () => {
+    const executionRequests: string[] = [];
+    const reviewCalls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const reviews = new Map<
+      string,
+      { executionId: string; reviewedBy: string; reviewedAt: string; notes?: string }
+    >();
+
+    const baseExecutions = [
+      {
+        id: "ex-1",
+        workflowId: "wf-1",
+        workflowName: "Nightly Backup",
+        status: "success" as const,
+        startedAt: "2026-11-16T10:00:00Z",
+      },
+      {
+        id: "ex-2",
+        workflowId: "wf-2",
+        workflowName: "Webhook Relay",
+        status: "error" as const,
+        startedAt: "2026-11-16T12:00:00Z",
+        errorMessage: "Timeout",
+      },
+      {
+        id: "ex-3",
+        workflowId: "wf-2",
+        workflowName: "Webhook Relay",
+        status: "error" as const,
+        startedAt: "2026-11-16T14:00:00Z",
+        errorMessage: "502 Bad Gateway",
+      },
+    ];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (url === "/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            initialized: true,
+            authenticated: true,
+            user: {
+              id: "u-op",
+              username: "bob",
+              role: "operator",
+              disabled: false,
+              createdAt: "2026-12-01T00:00:00Z",
+              updatedAt: "2026-12-01T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/services") {
+        return new Response(
+          JSON.stringify({
+            summary: { total: 0, online: 0, unhealthy: 0 },
+            integrationStatus: { docker: "available" },
+            services: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/uptime-kuma/monitors")) {
+        return new Response(JSON.stringify({ integrationStatus: "available", monitors: [] }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith("/api/n8n/workflows")) {
+        return new Response(
+          JSON.stringify({
+            integrationStatus: "available",
+            summary: { total: 2, active: 2, failedExecutions: 2 },
+            workflows: [
+              { id: "wf-1", name: "Nightly Backup", active: true, lastExecutionStatus: "success" },
+              { id: "wf-2", name: "Webhook Relay", active: true, lastExecutionStatus: "error" },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      const reviewMatch = /^\/api\/n8n\/executions\/([^/]+)\/review$/.exec(url);
+      if (reviewMatch && method === "POST") {
+        const executionId = reviewMatch[1];
+        const parsedBody = init?.body ? JSON.parse(String(init.body)) : {};
+        reviewCalls.push({ url, method, body: parsedBody });
+        const review = {
+          executionId,
+          reviewedBy: "bob",
+          reviewedAt: "2026-12-11T18:20:00Z",
+          ...(parsedBody.notes ? { notes: parsedBody.notes } : {}),
+        };
+        reviews.set(executionId, review);
+        return new Response(JSON.stringify({ review }), { status: 200 });
+      }
+      if (reviewMatch && method === "DELETE") {
+        const executionId = reviewMatch[1];
+        reviewCalls.push({ url, method });
+        const reopened = reviews.delete(executionId);
+        return new Response(JSON.stringify({ executionId, reopened }), { status: 200 });
+      }
+      if (url.startsWith("/api/n8n/executions") && !url.startsWith("/api/n8n/executions/failed")) {
+        executionRequests.push(url);
+        const parsed = new URL(url, "http://localhost");
+        const unreviewedOnly = parsed.searchParams.get("unreviewedOnly") === "true";
+        const unreviewedFailures = baseExecutions.filter(
+          (ex) => ex.status === "error" && !reviews.has(ex.id)
+        ).length;
+        const executions = baseExecutions
+          .filter((ex) => !unreviewedOnly || (ex.status === "error" && !reviews.has(ex.id)))
+          .map((ex) => ({
+            ...ex,
+            ...(reviews.get(ex.id) ? { review: reviews.get(ex.id) } : {}),
+          }));
+        return new Response(
+          JSON.stringify({ integrationStatus: "available", executions, unreviewedFailures }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/mcp/status") {
+        return new Response(JSON.stringify({ enabled: true, toolCount: 5 }), { status: 200 });
+      }
+      if (url === "/api/tools") {
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as any;
+
+    const wrapper = mount(App);
+    await flushPromises();
+
+    await wrapper.find('[data-section="n8n"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-summary="unreviewedFailures"]').text()).toContain(
+      "Unreviewed Failures: 2"
+    );
+    expect(
+      wrapper.find('[data-execution-id="ex-2"] [data-action="start-review-execution"]').exists()
+    ).toBe(true);
+
+    await wrapper
+      .find('[data-execution-id="ex-2"] [data-action="start-review-execution"]')
+      .trigger("click");
+    const reviewForm = wrapper.find('[data-execution-id="ex-2"] [data-form="review-execution"]');
+    await reviewForm.find('[data-field="reviewNote"]').setValue("Fixed webhook");
+    await reviewForm.trigger("submit");
+    await flushPromises();
+
+    expect(reviewCalls[0]).toEqual({
+      url: "/api/n8n/executions/ex-2/review",
+      method: "POST",
+      body: { notes: "Fixed webhook" },
+    });
+    expect(wrapper.find('[data-summary="unreviewedFailures"]').text()).toContain(
+      "Unreviewed Failures: 1"
+    );
+    expect(wrapper.find('[data-execution-id="ex-2"]').text()).toContain("Fixed webhook");
+
+    await wrapper.find('input[data-field="unreviewedOnly"]').setValue(true);
+    await flushPromises();
+
+    expect(executionRequests).toContain("/api/n8n/executions?unreviewedOnly=true");
+    expect(wrapper.find('[data-execution-id="ex-3"]').exists()).toBe(true);
+    expect(wrapper.find('[data-execution-id="ex-2"]').exists()).toBe(false);
+
+    await wrapper.find('input[data-field="unreviewedOnly"]').setValue(false);
+    await flushPromises();
+
+    await wrapper
+      .find('[data-execution-id="ex-2"] [data-action="reopen-execution"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(reviewCalls[1]).toEqual({
+      url: "/api/n8n/executions/ex-2/review",
+      method: "DELETE",
+    });
+    expect(wrapper.find('[data-summary="unreviewedFailures"]').text()).toContain(
+      "Unreviewed Failures: 2"
+    );
+
+    reviews.set("ex-3", {
+      executionId: "ex-3",
+      reviewedBy: "alice",
+      reviewedAt: "2026-12-11T18:30:00Z",
+      notes: "Checked remotely",
+    });
+    const mainSse = MockEventSource.instances.find((es) => es.url === "/api/events")!;
+    mainSse.emit("n8n.execution.reviewed", {
+      id: "201",
+      type: "n8n.execution.reviewed",
+      timestamp: "2026-12-11T18:30:00Z",
+      data: { executionId: "ex-3", reviewed: true, reviewedBy: "alice" },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-summary="unreviewedFailures"]').text()).toContain(
+      "Unreviewed Failures: 1"
+    );
+    expect(wrapper.find('[data-execution-id="ex-3"]').text()).toContain("alice");
+  });
 });

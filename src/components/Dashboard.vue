@@ -372,8 +372,12 @@
         :workflows="n8nWorkflows"
         :executions="n8nExecutions"
         :failed-executions="n8nFailedExecutions"
+        :unreviewed-failures="n8nUnreviewedFailures"
+        :user-role="currentUser?.role"
         @filter-executions="(f) => emit('filterExecutions', f)"
         @filter-failed-executions="(f) => emit('filterFailedExecutions', f)"
+        @review-execution="(id, notes) => emit('reviewExecution', id, notes)"
+        @reopen-execution="(id) => emit('reopenExecution', id)"
       />
     </div>
   </div>
@@ -461,6 +465,7 @@ const props = withDefaults(
     n8nWorkflows?: N8nWorkflow[];
     n8nExecutions?: N8nExecution[];
     n8nFailedExecutions?: N8nExecution[];
+    n8nUnreviewedFailures?: number;
     currentUser?: PublicUser | null;
   }>(),
   {
@@ -486,6 +491,7 @@ const props = withDefaults(
     n8nWorkflows: () => [],
     n8nExecutions: undefined,
     n8nFailedExecutions: () => [],
+    n8nUnreviewedFailures: undefined,
     currentUser: null,
   }
 );
@@ -507,6 +513,8 @@ const emit = defineEmits<{
   (e: "linkMonitor", monitorId: string, serviceId: string): void;
   (e: "filterExecutions", filter: N8nExecutionFilter): void;
   (e: "filterFailedExecutions", filter: N8nFailedExecutionFilter): void;
+  (e: "reviewExecution", executionId: string, notes?: string): void;
+  (e: "reopenExecution", executionId: string): void;
   (e: "logout"): void;
   (e: "openAccessControl"): void;
 }>();

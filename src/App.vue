@@ -53,6 +53,7 @@
         :n8n-workflows="n8nWorkflows"
         :n8n-executions="n8nExecutions"
         :n8n-failed-executions="n8nFailedExecutions"
+        :n8n-unreviewed-failures="n8nUnreviewedFailures"
         :current-user="currentUser"
         @register-service="handleRegister"
         @update-service="handleUpdateService"
@@ -70,6 +71,8 @@
         @link-monitor="handleLinkMonitor"
         @filter-executions="handleFilterExecutions"
         @filter-failed-executions="handleFilterFailedExecutions"
+        @review-execution="handleReviewExecution"
+        @reopen-execution="handleReopenExecution"
         @logout="handleLogout"
         @open-access-control="handleOpenAccessControl"
       />
@@ -166,6 +169,8 @@ const n8nSummary = ref<{ total: number; active: number; failedExecutions: number
 const n8nWorkflows = ref<N8nWorkflow[]>([]);
 const n8nExecutions = ref<N8nExecution[]>([]);
 const n8nFailedExecutions = ref<N8nExecution[]>([]);
+const n8nUnreviewedFailures = ref<number | undefined>(undefined);
+const activeN8nExecutionFilter = ref<N8nExecutionFilter>({});
 
 async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const res = await fetch(input, init);
@@ -195,6 +200,8 @@ function resetWorkspaceState() {
   users.value = [];
   apiTokens.value = [];
   newlyCreatedToken.value = null;
+  n8nUnreviewedFailures.value = undefined;
+  activeN8nExecutionFilter.value = {};
 }
 
 function handleUnauthorized(message = "Session expired. Please sign in again.") {
@@ -412,6 +419,10 @@ async function fetchN8nData() {
       const execPayload = await execRes.json();
       n8nExecutions.value = execPayload.executions || [];
       n8nFailedExecutions.value = n8nExecutions.value.filter((e) => e.status === "error");
+      n8nUnreviewedFailures.value =
+        typeof execPayload.unreviewedFailures === "number"
+          ? execPayload.unreviewedFailures
+          : undefined;
     }
   } catch (error) {
     console.error("Failed to fetch n8n data", error);
@@ -419,20 +430,53 @@ async function fetchN8nData() {
 }
 
 async function handleFilterExecutions(filter: N8nExecutionFilter) {
+  activeN8nExecutionFilter.value = { ...filter };
   try {
     const params = new URLSearchParams();
     if (filter.workflowId) params.append("workflowId", filter.workflowId);
     if (filter.status) params.append("status", filter.status);
     if (filter.since) params.append("since", filter.since);
+    if (filter.unreviewedOnly) params.append("unreviewedOnly", "true");
 
     const query = params.toString();
     const res = await apiFetch(`/api/n8n/executions${query ? `?${query}` : ""}`);
     if (res.ok) {
       const payload = await res.json();
       n8nExecutions.value = payload.executions || [];
+      if (typeof payload.unreviewedFailures === "number") {
+        n8nUnreviewedFailures.value = payload.unreviewedFailures;
+      }
     }
   } catch (error) {
     console.error("Failed to filter n8n executions", error);
+  }
+}
+
+async function handleReviewExecution(executionId: string, notes?: string) {
+  try {
+    const res = await apiFetch(`/api/n8n/executions/${executionId}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(notes ? { notes } : {}),
+    });
+    if (res.ok) {
+      await handleFilterExecutions(activeN8nExecutionFilter.value);
+    }
+  } catch (error) {
+    console.error("Failed to review n8n execution", error);
+  }
+}
+
+async function handleReopenExecution(executionId: string) {
+  try {
+    const res = await apiFetch(`/api/n8n/executions/${executionId}/review`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await handleFilterExecutions(activeN8nExecutionFilter.value);
+    }
+  } catch (error) {
+    console.error("Failed to reopen n8n execution", error);
   }
 }
 
@@ -1080,6 +1124,10 @@ function connectSse() {
   eventSource.addEventListener("monitor.linked", () => {
     void fetchUptimeKumaMonitors();
     void loadServices();
+  });
+
+  eventSource.addEventListener("n8n.execution.reviewed", () => {
+    void handleFilterExecutions(activeN8nExecutionFilter.value);
   });
 }
 
