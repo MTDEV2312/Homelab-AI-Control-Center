@@ -579,3 +579,68 @@ describe("PATCH /api/services/:id", () => {
     expect(notFoundRes.statusCode).toBe(404);
   });
 });
+
+describe("DELETE /api/services/:id", () => {
+  it("DELETE /api/services/:id removes a registered service, cleans up its health checks, publishes service.deleted, and returns 404 for unknown IDs", async () => {
+    const eventBus = new EventBus();
+    const published: { type: string; data: Record<string, unknown> }[] = [];
+    eventBus.subscribe((event) => {
+      published.push({ type: event.type, data: event.data });
+    });
+
+    const mockDocker = {
+      getContainerStatus: async () => "running" as const,
+      checkHealth: async () => ({ status: "healthy" as const, latencyMs: 12 }),
+    };
+
+    const app = buildApp({ authEnabled: false, eventBus, dockerClient: mockDocker });
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/services",
+      payload: { name: "bazarr", externalId: "bazarr-ctr", integration: "docker" },
+    });
+    const created = createRes.json();
+
+    const hcRes = await app.inject({
+      method: "POST",
+      url: `/api/services/${created.id}/health-check`,
+    });
+    expect(hcRes.statusCode).toBe(200);
+
+    const deleteRes = await app.inject({
+      method: "DELETE",
+      url: `/api/services/${created.id}`,
+    });
+    expect(deleteRes.statusCode).toBe(200);
+    expect(deleteRes.json()).toEqual({ deleted: true, id: created.id });
+
+    expect(published).toContainEqual({
+      type: "service.deleted",
+      data: {
+        serviceId: created.id,
+        name: "bazarr",
+      },
+    });
+
+    const listRes = await app.inject({ method: "GET", url: "/api/services" });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().services).toEqual([]);
+    expect(listRes.json().summary.total).toBe(0);
+
+    const getRes = await app.inject({ method: "GET", url: `/api/services/${created.id}` });
+    expect(getRes.statusCode).toBe(404);
+
+    const hcAfterRes = await app.inject({
+      method: "GET",
+      url: `/api/services/${created.id}/health-checks`,
+    });
+    expect(hcAfterRes.statusCode).toBe(404);
+
+    const missingRes = await app.inject({
+      method: "DELETE",
+      url: "/api/services/non-existent-id",
+    });
+    expect(missingRes.statusCode).toBe(404);
+  });
+});

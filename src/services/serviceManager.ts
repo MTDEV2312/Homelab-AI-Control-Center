@@ -166,6 +166,21 @@ export class ServiceManager {
     return updated;
   }
 
+  async delete(id: string): Promise<Service | null> {
+    const idx = this.services.findIndex((s) => s.id === id);
+    if (idx === -1) {
+      return null;
+    }
+
+    const [removed] = this.services.splice(idx, 1);
+    this.healthChecks.delete(id);
+    this.eventBus?.publish("service.deleted", {
+      serviceId: removed.id,
+      name: removed.name,
+    });
+    return removed;
+  }
+
   async list(): Promise<ServicesListResult> {
     let online = 0;
     let unhealthy = 0;

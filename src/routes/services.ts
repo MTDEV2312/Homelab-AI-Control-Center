@@ -70,6 +70,14 @@ export async function registerServicesRoutes(
     return updated;
   });
 
+  app.delete<{ Params: { id: string } }>("/api/services/:id", async (request, reply) => {
+    const deleted = await serviceManager.delete(request.params.id);
+    if (!deleted) {
+      return reply.status(404).send({ message: "Service not found" });
+    }
+    return { deleted: true, id: deleted.id };
+  });
+
   app.get<{ Params: { id: string }; Querystring: LogFilterOptions }>(
     "/api/services/:id/logs",
     async (request, reply) => {
