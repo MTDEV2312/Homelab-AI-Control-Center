@@ -261,3 +261,86 @@ describe("n8n graceful degradation", () => {
     });
   });
 });
+
+describe("GET /api/n8n/executions", () => {
+  it("GET /api/n8n/executions returns all workflow executions newest-first with redacted error messages and supports workflowId, status, and since filters", async () => {
+    const mockN8nClient: N8nClient = {
+      async getWorkflows() {
+        return [];
+      },
+      async getExecutions() {
+        return [
+          {
+            id: "ex-1",
+            workflowId: "wf-1",
+            workflowName: "Nightly Database Backup",
+            status: "success",
+            startedAt: "2026-11-16T10:00:00Z",
+          },
+          {
+            id: "ex-3",
+            workflowId: "wf-2",
+            workflowName: "Alert Webhook Relay",
+            status: "error",
+            startedAt: "2026-11-16T18:00:00Z",
+            errorMessage: "Webhook rejected Bearer secret_abc",
+          },
+          {
+            id: "ex-2",
+            workflowId: "wf-1",
+            workflowName: "Nightly Database Backup",
+            status: "running",
+            startedAt: "2026-11-16T14:00:00Z",
+          },
+          {
+            id: "ex-4",
+            workflowId: "wf-2",
+            workflowName: "Alert Webhook Relay",
+            status: "canceled",
+            startedAt: "2026-11-16T20:00:00Z",
+          },
+        ];
+      },
+    };
+
+    const app = buildApp({ authEnabled: false, n8nClient: mockN8nClient });
+
+    const allRes = await app.inject({ method: "GET", url: "/api/n8n/executions" });
+    expect(allRes.statusCode).toBe(200);
+    const allBody = allRes.json();
+    expect(allBody.integrationStatus).toBe("available");
+    expect(allBody.executions.map((e: { id: string }) => e.id)).toEqual([
+      "ex-4",
+      "ex-3",
+      "ex-2",
+      "ex-1",
+    ]);
+    expect(allBody.executions[1].errorMessage).toBe("Webhook rejected Bearer [REDACTED]");
+
+    const wfRes = await app.inject({ method: "GET", url: "/api/n8n/executions?workflowId=wf-1" });
+    expect(wfRes.statusCode).toBe(200);
+    expect(wfRes.json().executions.map((e: { id: string }) => e.id)).toEqual(["ex-2", "ex-1"]);
+
+    const statusRes = await app.inject({ method: "GET", url: "/api/n8n/executions?status=success" });
+    expect(statusRes.statusCode).toBe(200);
+    expect(statusRes.json().executions.map((e: { id: string }) => e.id)).toEqual(["ex-1"]);
+
+    const combinedRes = await app.inject({
+      method: "GET",
+      url: "/api/n8n/executions?workflowId=wf-2&status=error",
+    });
+    expect(combinedRes.statusCode).toBe(200);
+    expect(combinedRes.json().executions).toHaveLength(1);
+    expect(combinedRes.json().executions[0]).toMatchObject({
+      id: "ex-3",
+      errorMessage: "Webhook rejected Bearer [REDACTED]",
+    });
+
+    const sinceRes = await app.inject({
+      method: "GET",
+      url: "/api/n8n/executions?since=2026-11-16T15:00:00Z",
+    });
+    expect(sinceRes.statusCode).toBe(200);
+    expect(sinceRes.json().executions.map((e: { id: string }) => e.id)).toEqual(["ex-4", "ex-3"]);
+  });
+});

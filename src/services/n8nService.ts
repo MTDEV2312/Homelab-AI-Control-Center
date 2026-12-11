@@ -2,6 +2,8 @@ import { redactLogMessage } from "./serviceManager.ts";
 import type {
   N8nClient,
   N8nWorkflowsResult,
+  N8nExecutionFilter,
+  N8nExecutionsResult,
   N8nFailedExecutionFilter,
   N8nFailedExecutionsResult,
 } from "../interfaces/n8n.ts";
@@ -52,9 +54,9 @@ export class N8nService {
     }
   }
 
-  async listFailedExecutions(
-    filter?: N8nFailedExecutionFilter
-  ): Promise<N8nFailedExecutionsResult> {
+  private async fetchFilteredExecutions(
+    filter?: N8nExecutionFilter
+  ): Promise<N8nExecutionsResult> {
     if (!this.client?.getExecutions) {
       return {
         integrationStatus: "available",
@@ -63,21 +65,24 @@ export class N8nService {
     }
 
     try {
-      const rawExecutions = await this.client.getExecutions(filter);
-      let failed = rawExecutions.filter((e) => e.status === "error");
+      let filtered = await this.client.getExecutions(filter);
 
       if (filter?.workflowId) {
-        failed = failed.filter((e) => e.workflowId === filter.workflowId);
+        filtered = filtered.filter((e) => e.workflowId === filter.workflowId);
+      }
+
+      if (filter?.status) {
+        filtered = filtered.filter((e) => e.status === filter.status);
       }
 
       if (filter?.since) {
         const sinceMs = new Date(filter.since).getTime();
         if (!isNaN(sinceMs)) {
-          failed = failed.filter((e) => new Date(e.startedAt).getTime() >= sinceMs);
+          filtered = filtered.filter((e) => new Date(e.startedAt).getTime() >= sinceMs);
         }
       }
 
-      const executions = failed.map((e) => ({
+      const executions = filtered.map((e) => ({
         ...e,
         ...(e.errorMessage ? { errorMessage: redactLogMessage(e.errorMessage) } : {}),
       }));
@@ -92,5 +97,21 @@ export class N8nService {
         executions: [],
       };
     }
+  }
+
+  async listExecutions(filter?: N8nExecutionFilter): Promise<N8nExecutionsResult> {
+    const result = await this.fetchFilteredExecutions(filter);
+    return {
+      integrationStatus: result.integrationStatus,
+      executions: [...result.executions].sort(
+        (a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)
+      ),
+    };
+  }
+
+  async listFailedExecutions(
+    filter?: N8nFailedExecutionFilter
+  ): Promise<N8nFailedExecutionsResult> {
+    return this.fetchFilteredExecutions({ ...filter, status: "error" });
   }
 }

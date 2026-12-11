@@ -25,6 +25,15 @@ export interface N8nFailedExecutionFilter {
   since?: string;
 }
 
+export interface N8nExecutionFilter extends N8nFailedExecutionFilter {
+  status?: N8nExecutionStatus;
+}
+
+export interface N8nExecutionsResult {
+  integrationStatus: IntegrationHealth;
+  executions: N8nExecution[];
+}
+
 export interface N8nClient {
   getWorkflows(): Promise<N8nWorkflow[]>;
   getExecutions?(options?: N8nFailedExecutionFilter): Promise<N8nExecution[]>;
