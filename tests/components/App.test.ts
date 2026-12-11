@@ -272,4 +272,124 @@ describe("App live log streaming & stopped container stability", () => {
     expect(requestedUrls).toContain("/api/services");
     expect(MockEventSource.instances.some((es) => es.url === "/api/events")).toBe(true);
   });
+
+  it("submits PATCH /api/services/:id from App, refreshes service details, and reconnects live logs when container externalId changes", async () => {
+    const service = {
+      id: "srv-1",
+      name: "jellyfin",
+      externalId: "jf-v1",
+      integration: "docker",
+      status: "running" as const,
+    };
+    const patchCalls: { url: string; body: unknown }[] = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            initialized: true,
+            authenticated: true,
+            user: {
+              id: "u-admin",
+              username: "admin",
+              role: "admin",
+              disabled: false,
+              createdAt: "2026-12-01T00:00:00Z",
+              updatedAt: "2026-12-01T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/services") {
+        return new Response(
+          JSON.stringify({
+            summary: { total: 1, online: 1, unhealthy: 0 },
+            integrationStatus: { docker: "available" },
+            services: [{ ...service }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/services/srv-1" && init?.method === "PATCH") {
+        const parsedBody = JSON.parse(String(init.body));
+        patchCalls.push({ url, body: parsedBody });
+        if (parsedBody.name) service.name = parsedBody.name;
+        if (parsedBody.externalId) service.externalId = parsedBody.externalId;
+        return new Response(JSON.stringify({ ...service }), { status: 200 });
+      }
+      if (url === "/api/services/srv-1") {
+        return new Response(
+          JSON.stringify({
+            ...service,
+            metrics: { available: false, reason: "No metrics" },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/services/srv-1/health-checks")) {
+        return new Response(JSON.stringify({ serviceId: "srv-1", history: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/uptime-kuma")) {
+        return new Response(JSON.stringify({ integrationStatus: "available", monitors: [] }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith("/api/n8n/workflows")) {
+        return new Response(
+          JSON.stringify({ summary: { total: 0, active: 0, failedExecutions: 0 }, workflows: [] }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/n8n/executions/failed")) {
+        return new Response(JSON.stringify({ executions: [] }), { status: 200 });
+      }
+      if (url === "/api/mcp/status") {
+        return new Response(JSON.stringify({ enabled: true, toolCount: 5 }), { status: 200 });
+      }
+      if (url === "/api/tools") {
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as any;
+
+    const wrapper = mount(App);
+    await flushPromises();
+
+    const logStreams = () =>
+      MockEventSource.instances.filter((es) => es.url.includes("/logs/stream"));
+
+    await wrapper.find(".service-item").trigger("click");
+    await flushPromises();
+    expect(logStreams()).toHaveLength(1);
+
+    await wrapper.find('[data-action="edit-service"]').trigger("click");
+    await wrapper.find("input#edit-service-name").setValue("Jellyfin Media");
+    await wrapper.find("input#edit-service-external-id").setValue("jf-v2");
+    await wrapper.find(".service-edit-form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(patchCalls).toEqual([
+      {
+        url: "/api/services/srv-1",
+        body: { name: "Jellyfin Media", externalId: "jf-v2" },
+      },
+    ]);
+    expect(wrapper.text()).toContain("Jellyfin Media");
+    expect(wrapper.text()).toContain("Container: jf-v2");
+    expect(logStreams()).toHaveLength(2);
+
+    service.name = "Jellyfin SSE";
+    const mainSse = MockEventSource.instances.find((es) => es.url === "/api/events")!;
+    mainSse.emit("service.updated", {
+      id: "100",
+      type: "service.updated",
+      timestamp: "2026-12-06T21:20:00Z",
+      data: { serviceId: "srv-1", name: "Jellyfin SSE", externalId: "jf-v2" },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Jellyfin SSE");
+  });
 });

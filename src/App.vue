@@ -54,6 +54,7 @@
         :n8n-failed-executions="n8nFailedExecutions"
         :current-user="currentUser"
         @register-service="handleRegister"
+        @update-service="handleUpdateService"
         @select-service="handleSelectService"
         @deselect-service="handleDeselectService"
         @filter-logs="handleFilterLogs"
@@ -737,6 +738,31 @@ async function handleRegister(payload: { name: string; externalId: string; integ
   }
 }
 
+async function handleUpdateService(
+  id: string,
+  payload: { name: string; externalId: string }
+) {
+  const prevExternalId = data.value.services.find((s) => s.id === id)?.externalId;
+  try {
+    const res = await apiFetch(`/api/services/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      await loadServices();
+      if (currentSelectedId.value === id) {
+        await refreshSelectedServiceDetail(id);
+        if (prevExternalId !== payload.externalId) {
+          await connectLogStream(id, activeLogFilters.value);
+        }
+      }
+    }
+  } catch (error) {
+    console.error("Failed to update service", error);
+  }
+}
+
 async function handleSelectService(service: ServiceItem) {
   currentSelectedId.value = service.id;
   activeLogFilters.value = { query: "" };
@@ -939,6 +965,17 @@ function connectSse() {
 
   eventSource.addEventListener("service.registered", () => {
     void loadServices();
+  });
+
+  eventSource.addEventListener("service.updated", (event) => {
+    void loadServices();
+    const payload = parseSseData(event);
+    if (
+      currentSelectedId.value &&
+      payload?.data?.serviceId === currentSelectedId.value
+    ) {
+      void refreshSelectedServiceDetail(currentSelectedId.value);
+    }
   });
 
   eventSource.addEventListener("health.checked", (event) => {
