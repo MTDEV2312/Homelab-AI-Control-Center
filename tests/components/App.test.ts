@@ -392,4 +392,130 @@ describe("App live log streaming & stopped container stability", () => {
 
     expect(wrapper.text()).toContain("Jellyfin SSE");
   });
+
+  it("submits DELETE /api/services/:id from App, closes detail panel, disconnects live log stream, refreshes services/monitors, and syncs on SSE service.deleted", async () => {
+    const services = [
+      { id: "srv-1", name: "bazarr", externalId: "bazarr-ctr", integration: "docker", status: "running" as const },
+      { id: "srv-2", name: "jellyfin", externalId: "jellyfin-ctr", integration: "docker", status: "running" as const },
+    ];
+    const deleteCalls: string[] = [];
+    let monitorFetchCount = 0;
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            initialized: true,
+            authenticated: true,
+            user: {
+              id: "u-admin",
+              username: "admin",
+              role: "admin",
+              disabled: false,
+              createdAt: "2026-12-01T00:00:00Z",
+              updatedAt: "2026-12-01T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/services") {
+        return new Response(
+          JSON.stringify({
+            summary: { total: services.length, online: services.length, unhealthy: 0 },
+            integrationStatus: { docker: "available" },
+            services: services.map((s) => ({ ...s })),
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/services/") && init?.method === "DELETE") {
+        const targetId = url.slice("/api/services/".length);
+        deleteCalls.push(url);
+        const idx = services.findIndex((s) => s.id === targetId);
+        if (idx !== -1) {
+          services.splice(idx, 1);
+        }
+        return new Response(JSON.stringify({ deleted: true, id: targetId }), { status: 200 });
+      }
+      if (url === "/api/services/srv-1" || url === "/api/services/srv-2") {
+        const targetId = url.slice("/api/services/".length);
+        const found = services.find((s) => s.id === targetId);
+        return found
+          ? new Response(
+              JSON.stringify({ ...found, metrics: { available: false, reason: "No metrics" } }),
+              { status: 200 }
+            )
+          : new Response(JSON.stringify({ message: "Service not found" }), { status: 404 });
+      }
+      if (/^\/api\/services\/[^/]+\/health-checks/.test(url)) {
+        return new Response(JSON.stringify({ serviceId: "srv-1", history: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/uptime-kuma/monitors")) {
+        monitorFetchCount += 1;
+        return new Response(JSON.stringify({ integrationStatus: "available", monitors: [] }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith("/api/n8n/workflows")) {
+        return new Response(
+          JSON.stringify({ summary: { total: 0, active: 0, failedExecutions: 0 }, workflows: [] }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/n8n/executions/failed")) {
+        return new Response(JSON.stringify({ executions: [] }), { status: 200 });
+      }
+      if (url === "/api/mcp/status") {
+        return new Response(JSON.stringify({ enabled: true, toolCount: 5 }), { status: 200 });
+      }
+      if (url === "/api/tools") {
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as any;
+
+    const wrapper = mount(App);
+    await flushPromises();
+
+    const logStreams = () =>
+      MockEventSource.instances.filter((es) => es.url.includes("/logs/stream"));
+    const initialMonitorFetches = monitorFetchCount;
+
+    await wrapper.findAll(".service-item")[0].trigger("click");
+    await flushPromises();
+    expect(logStreams()).toHaveLength(1);
+    expect(logStreams()[0].closed).toBe(false);
+
+    await wrapper.find('[data-action="delete-service"]').trigger("click");
+    await wrapper.find('[data-action="confirm-delete-service"]').trigger("click");
+    await flushPromises();
+
+    expect(deleteCalls).toEqual(["/api/services/srv-1"]);
+    expect(logStreams()[0].closed).toBe(true);
+    expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("bazarr");
+    expect(wrapper.text()).toContain("jellyfin");
+    expect(monitorFetchCount).toBeGreaterThan(initialMonitorFetches);
+
+    await wrapper.findAll(".service-item")[0].trigger("click");
+    await flushPromises();
+    expect(logStreams()).toHaveLength(2);
+    expect(logStreams()[1].closed).toBe(false);
+
+    services.splice(0, services.length);
+    const mainSse = MockEventSource.instances.find((es) => es.url === "/api/events")!;
+    mainSse.emit("service.deleted", {
+      id: "101",
+      type: "service.deleted",
+      timestamp: "2026-12-11T18:15:00Z",
+      data: { serviceId: "srv-2", name: "jellyfin" },
+    });
+    await flushPromises();
+
+    expect(logStreams()[1].closed).toBe(true);
+    expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+    expect(wrapper.findAll(".service-item")).toHaveLength(0);
+  });
 });

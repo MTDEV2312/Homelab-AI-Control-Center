@@ -55,6 +55,7 @@
         :current-user="currentUser"
         @register-service="handleRegister"
         @update-service="handleUpdateService"
+        @delete-service="handleDeleteService"
         @select-service="handleSelectService"
         @deselect-service="handleDeselectService"
         @filter-logs="handleFilterLogs"
@@ -763,6 +764,22 @@ async function handleUpdateService(
   }
 }
 
+async function handleDeleteService(id: string) {
+  try {
+    const res = await apiFetch(`/api/services/${id}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      if (currentSelectedId.value === id) {
+        handleDeselectService();
+      }
+      await Promise.all([loadServices(), fetchUptimeKumaMonitors()]);
+    }
+  } catch (error) {
+    console.error("Failed to delete service", error);
+  }
+}
+
 async function handleSelectService(service: ServiceItem) {
   currentSelectedId.value = service.id;
   activeLogFilters.value = { query: "" };
@@ -976,6 +993,18 @@ function connectSse() {
     ) {
       void refreshSelectedServiceDetail(currentSelectedId.value);
     }
+  });
+
+  eventSource.addEventListener("service.deleted", (event) => {
+    const payload = parseSseData(event);
+    if (
+      currentSelectedId.value &&
+      payload?.data?.serviceId === currentSelectedId.value
+    ) {
+      handleDeselectService();
+    }
+    void loadServices();
+    void fetchUptimeKumaMonitors();
   });
 
   eventSource.addEventListener("health.checked", (event) => {
