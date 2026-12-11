@@ -40,33 +40,56 @@
 
     <div class="executions-section">
       <div class="executions-header">
-        <h4>Failed Executions</h4>
-        <select
-          v-model="selectedWorkflowId"
-          data-field="workflowFilter"
-          class="filter-select"
-          @change="handleFilterChange"
-        >
-          <option value="">All Workflows</option>
-          <option v-for="wf in workflows" :key="wf.id" :value="wf.id">
-            {{ wf.name }}
-          </option>
-        </select>
+        <h4>Execution History</h4>
+        <div class="executions-filters">
+          <select
+            v-model="selectedWorkflowId"
+            data-field="workflowFilter"
+            aria-label="Filter by workflow"
+            class="filter-select"
+            @change="handleFilterChange"
+          >
+            <option value="">All Workflows</option>
+            <option v-for="wf in workflows" :key="wf.id" :value="wf.id">
+              {{ wf.name }}
+            </option>
+          </select>
+          <select
+            v-model="selectedStatus"
+            data-field="statusFilter"
+            aria-label="Filter by execution status"
+            class="filter-select"
+            @change="handleFilterChange"
+          >
+            <option value="">All Statuses</option>
+            <option value="error">Failed</option>
+            <option value="success">Success</option>
+            <option value="running">Running</option>
+            <option value="waiting">Waiting</option>
+            <option value="canceled">Canceled</option>
+          </select>
+        </div>
       </div>
 
-      <div v-if="failedExecutions.length === 0" class="empty-state">
-        No failed executions recorded.
+      <div v-if="displayedExecutions.length === 0" class="empty-state">
+        No matching executions recorded.
       </div>
       <ul v-else class="execution-list">
         <li
-          v-for="ex in failedExecutions"
+          v-for="ex in displayedExecutions"
           :key="ex.id"
           :data-execution-id="ex.id"
-          class="failed-execution-item"
+          class="execution-item"
+          :class="{ 'failed-execution-item': ex.status === 'error' }"
         >
           <div class="execution-meta">
-            <span class="execution-workflow">{{ ex.workflowName }}</span>
-            <span class="execution-time">{{ ex.startedAt }}</span>
+            <div class="execution-title-group">
+              <span class="execution-workflow">{{ ex.workflowName }}</span>
+              <span class="execution-status" :class="ex.status">{{ ex.status }}</span>
+            </div>
+            <span class="execution-time">
+              {{ ex.startedAt }}<template v-if="ex.stoppedAt"> → {{ ex.stoppedAt }}</template>
+            </span>
           </div>
           <p v-if="ex.errorMessage" class="execution-error">{{ ex.errorMessage }}</p>
         </li>
@@ -76,29 +99,43 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
-import type { N8nWorkflow, N8nExecution } from "../interfaces/n8n.ts";
+import { ref, computed } from "vue";
+import type {
+  N8nWorkflow,
+  N8nExecution,
+  N8nExecutionFilter,
+  N8nExecutionStatus,
+} from "../interfaces/n8n.ts";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     summary?: { total: number; active: number; failedExecutions: number };
     workflows?: N8nWorkflow[];
+    executions?: N8nExecution[];
     failedExecutions?: N8nExecution[];
   }>(),
   {
     summary: () => ({ total: 0, active: 0, failedExecutions: 0 }),
     workflows: () => [],
+    executions: undefined,
     failedExecutions: () => [],
   }
 );
 
 const emit = defineEmits<{
+  (e: "filterExecutions", filter: N8nExecutionFilter): void;
   (e: "filterFailedExecutions", filter: { workflowId?: string }): void;
 }>();
 
 const selectedWorkflowId = ref("");
+const selectedStatus = ref<N8nExecutionStatus | "">("");
+const displayedExecutions = computed(() => props.executions ?? props.failedExecutions);
 
 function handleFilterChange() {
+  const filter: N8nExecutionFilter = {};
+  if (selectedWorkflowId.value) filter.workflowId = selectedWorkflowId.value;
+  if (selectedStatus.value) filter.status = selectedStatus.value;
+  emit("filterExecutions", filter);
   emit(
     "filterFailedExecutions",
     selectedWorkflowId.value ? { workflowId: selectedWorkflowId.value } : {}
@@ -171,8 +208,15 @@ function handleFilterChange() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 0.5rem;
+}
+
+.executions-filters {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .filter-select {
@@ -200,11 +244,51 @@ function handleFilterChange() {
 }
 
 .workflow-item,
+.execution-item,
 .failed-execution-item {
   background: #0f172a;
   border: 1px solid #334155;
   border-radius: 6px;
   padding: 0.6rem 0.85rem;
+}
+
+.execution-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.execution-status {
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.execution-status.success {
+  background: #064e3b;
+  color: #a7f3d0;
+}
+
+.execution-status.error {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+.execution-status.running {
+  background: #1e3a8a;
+  color: #bfdbfe;
+}
+
+.execution-status.waiting {
+  background: #78350f;
+  color: #fde68a;
+}
+
+.execution-status.canceled {
+  background: #334155;
+  color: #94a3b8;
 }
 
 .workflow-item {

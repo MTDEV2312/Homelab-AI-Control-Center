@@ -69,4 +69,80 @@ describe("N8nWorkflows component", () => {
     expect(wrapper.emitted("filterFailedExecutions")).toBeTruthy();
     expect(wrapper.emitted("filterFailedExecutions")?.[0]).toEqual([{ workflowId: "wf-2" }]);
   });
+
+  it("renders complete execution history with status badges and emits filterExecutions for workflow and status filters", async () => {
+    const workflows: N8nWorkflow[] = [
+      { id: "wf-1", name: "Nightly Backup", active: true, lastExecutionStatus: "running" },
+      { id: "wf-2", name: "Webhook Relay", active: true, lastExecutionStatus: "error" },
+    ];
+
+    const executions: N8nExecution[] = [
+      {
+        id: "ex-1",
+        workflowId: "wf-1",
+        workflowName: "Nightly Backup",
+        status: "success",
+        startedAt: "2026-11-16T10:00:00Z",
+        stoppedAt: "2026-11-16T10:00:05Z",
+      },
+      {
+        id: "ex-2",
+        workflowId: "wf-2",
+        workflowName: "Webhook Relay",
+        status: "error",
+        startedAt: "2026-11-16T12:00:00Z",
+        errorMessage: "Timeout",
+      },
+      {
+        id: "ex-3",
+        workflowId: "wf-1",
+        workflowName: "Nightly Backup",
+        status: "running",
+        startedAt: "2026-11-16T12:05:00Z",
+      },
+    ];
+
+    const wrapper = mount(N8nWorkflows, {
+      props: {
+        summary: { total: 2, active: 2, failedExecutions: 1 },
+        workflows,
+        executions,
+      },
+    });
+
+    const ex1 = wrapper.find('[data-execution-id="ex-1"]');
+    expect(ex1.exists()).toBe(true);
+    expect(ex1.find(".execution-status.success").text()).toBe("success");
+
+    const ex2 = wrapper.find('[data-execution-id="ex-2"]');
+    expect(ex2.exists()).toBe(true);
+    expect(ex2.find(".execution-status.error").text()).toBe("error");
+    expect(ex2.text()).toContain("Timeout");
+
+    const ex3 = wrapper.find('[data-execution-id="ex-3"]');
+    expect(ex3.exists()).toBe(true);
+    expect(ex3.find(".execution-status.running").text()).toBe("running");
+
+    const statusSelect = wrapper.find('select[data-field="statusFilter"]');
+    expect(statusSelect.exists()).toBe(true);
+    const optionValues = statusSelect.findAll("option").map((opt) => opt.attributes("value"));
+    expect(optionValues).toEqual(["", "error", "success", "running", "waiting", "canceled"]);
+
+    await statusSelect.setValue("error");
+    expect(wrapper.emitted("filterExecutions")?.[0]).toEqual([{ status: "error" }]);
+
+    await wrapper.find('select[data-field="workflowFilter"]').setValue("wf-2");
+    expect(wrapper.emitted("filterExecutions")?.[1]).toEqual([
+      { workflowId: "wf-2", status: "error" },
+    ]);
+
+    const emptyWrapper = mount(N8nWorkflows, {
+      props: {
+        summary: { total: 2, active: 2, failedExecutions: 0 },
+        workflows,
+        executions: [],
+      },
+    });
+    expect(emptyWrapper.find(".executions-section .empty-state").exists()).toBe(true);
+  });
 });
