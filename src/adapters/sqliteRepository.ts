@@ -12,6 +12,7 @@ import type {
   UserRecord,
   UserRole,
 } from "../interfaces/auth.ts";
+import type { N8nExecutionReview } from "../interfaces/n8n.ts";
 
 function mapServiceRow(row: Record<string, unknown>): Service {
   const allowedRaw = row.allowed_actions;
@@ -109,6 +110,15 @@ function mapApiTokenRow(row: Record<string, unknown>): ApiTokenRecord {
     ...(typeof row.expires_at === "string" ? { expiresAt: row.expires_at } : {}),
     ...(typeof row.last_used_at === "string" ? { lastUsedAt: row.last_used_at } : {}),
     ...(typeof row.revoked_at === "string" ? { revokedAt: row.revoked_at } : {}),
+  };
+}
+
+function mapN8nExecutionReviewRow(row: Record<string, unknown>): N8nExecutionReview {
+  return {
+    executionId: String(row.execution_id),
+    reviewedBy: String(row.reviewed_by),
+    reviewedAt: String(row.reviewed_at),
+    ...(typeof row.notes === "string" ? { notes: row.notes } : {}),
   };
 }
 
@@ -235,6 +245,19 @@ export class SqliteRepository implements ControlCenterRepository {
         CREATE INDEX IF NOT EXISTS idx_api_tokens_created_by ON api_tokens(created_by);
 
         PRAGMA user_version = 2;
+      `);
+    }
+
+    if (currentVersion < 3) {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS n8n_execution_reviews (
+          execution_id TEXT PRIMARY KEY,
+          reviewed_by TEXT NOT NULL,
+          reviewed_at TEXT NOT NULL,
+          notes TEXT
+        );
+
+        PRAGMA user_version = 3;
       `);
     }
   }
@@ -653,6 +676,38 @@ export class SqliteRepository implements ControlCenterRepository {
 
   revokeApiToken(id: string, revokedAt: string): void {
     this.db.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ?").run(revokedAt, id);
+  }
+
+  saveN8nExecutionReview(review: N8nExecutionReview): void {
+    this.db
+      .prepare(
+        `INSERT INTO n8n_execution_reviews (execution_id, reviewed_by, reviewed_at, notes)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(execution_id) DO UPDATE SET
+           reviewed_by = excluded.reviewed_by,
+           reviewed_at = excluded.reviewed_at,
+           notes = excluded.notes`
+      )
+      .run(review.executionId, review.reviewedBy, review.reviewedAt, review.notes ?? null);
+  }
+
+  deleteN8nExecutionReview(executionId: string): boolean {
+    const result = this.db
+      .prepare("DELETE FROM n8n_execution_reviews WHERE execution_id = ?")
+      .run(executionId);
+    return Number(result.changes ?? 0) > 0;
+  }
+
+  listN8nExecutionReviews(): Map<string, N8nExecutionReview> {
+    const rows = this.db
+      .prepare("SELECT execution_id, reviewed_by, reviewed_at, notes FROM n8n_execution_reviews")
+      .all() as Record<string, unknown>[];
+    const reviews = new Map<string, N8nExecutionReview>();
+    for (const row of rows) {
+      const review = mapN8nExecutionReviewRow(row);
+      reviews.set(review.executionId, review);
+    }
+    return reviews;
   }
 
   close(): void {

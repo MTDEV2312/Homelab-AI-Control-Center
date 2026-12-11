@@ -2,6 +2,7 @@ import type { Service, HealthCheckResult } from "./service.ts";
 import type { Incident, IncidentStatus } from "./incident.ts";
 import type { AuditEntry } from "./operation.ts";
 import type { UserRecord, SessionRecord, ApiTokenRecord } from "./auth.ts";
+import type { N8nExecutionReview } from "./n8n.ts";
 
 export interface ControlCenterRepository {
   listServices(): Service[];
@@ -23,6 +24,10 @@ export interface ControlCenterRepository {
 
   setMonitorLink(monitorId: string, serviceId: string): void;
   getMonitorLinks(): Map<string, string>;
+
+  saveN8nExecutionReview(review: N8nExecutionReview): void;
+  deleteN8nExecutionReview(executionId: string): boolean;
+  listN8nExecutionReviews(): Map<string, N8nExecutionReview>;
 
   countUsers(): number;
   listUsers(): UserRecord[];

@@ -1,5 +1,6 @@
 import { redactLogMessage } from "./serviceManager.ts";
 import type { EventBus } from "./eventBus.ts";
+import type { ControlCenterRepository } from "../interfaces/repository.ts";
 import type {
   N8nClient,
   N8nWorkflowsResult,
@@ -12,16 +13,28 @@ import type {
 
 export class N8nService {
   private client?: N8nClient;
+  private repository?: ControlCenterRepository;
   private eventBus?: EventBus;
   private reviews = new Map<string, N8nExecutionReview>();
 
-  constructor(options: { client?: N8nClient; eventBus?: EventBus } = {}) {
+  constructor(
+    options: {
+      client?: N8nClient;
+      repository?: ControlCenterRepository;
+      eventBus?: EventBus;
+    } = {}
+  ) {
     this.client = options.client;
+    this.repository = options.repository;
     this.eventBus = options.eventBus;
   }
 
   hasClient(): boolean {
     return Boolean(this.client);
+  }
+
+  private getReviewsMap(): Map<string, N8nExecutionReview> {
+    return this.repository ? this.repository.listN8nExecutionReviews() : this.reviews;
   }
 
   reviewExecution(
@@ -41,7 +54,11 @@ export class N8nService {
       ...(trimmedNotes ? { notes: trimmedNotes } : {}),
     };
 
-    this.reviews.set(trimmedId, review);
+    if (this.repository) {
+      this.repository.saveN8nExecutionReview(review);
+    } else {
+      this.reviews.set(trimmedId, review);
+    }
     this.eventBus?.publish("n8n.execution.reviewed", {
       executionId: trimmedId,
       reviewed: true,
@@ -56,7 +73,9 @@ export class N8nService {
       return false;
     }
 
-    const existed = this.reviews.delete(trimmedId);
+    const existed = this.repository
+      ? this.repository.deleteN8nExecutionReview(trimmedId)
+      : this.reviews.delete(trimmedId);
     if (existed) {
       this.eventBus?.publish("n8n.execution.reviewed", {
         executionId: trimmedId,
@@ -126,8 +145,9 @@ export class N8nService {
         }
       }
 
+      const reviews = this.getReviewsMap();
       const unreviewedFailures = scoped.filter(
-        (e) => e.status === "error" && !this.reviews.has(e.id)
+        (e) => e.status === "error" && !reviews.has(e.id)
       ).length;
 
       let filtered = scoped;
@@ -135,11 +155,11 @@ export class N8nService {
         filtered = filtered.filter((e) => e.status === filter.status);
       }
       if (filter?.unreviewedOnly) {
-        filtered = filtered.filter((e) => e.status === "error" && !this.reviews.has(e.id));
+        filtered = filtered.filter((e) => e.status === "error" && !reviews.has(e.id));
       }
 
       const executions = filtered.map((e) => {
-        const review = this.reviews.get(e.id);
+        const review = reviews.get(e.id);
         return {
           ...e,
           ...(e.errorMessage ? { errorMessage: redactLogMessage(e.errorMessage) } : {}),

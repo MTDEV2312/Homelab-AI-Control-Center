@@ -514,4 +514,94 @@ describe("SqliteRepository", () => {
       }
     }
   });
+
+  it("SqliteRepository v3 migration persists and deletes n8n_execution_reviews across restarts", async () => {
+    const dbPath = createTempDbPath();
+    const mockN8n = {
+      async getWorkflows() {
+        return [];
+      },
+      async getExecutions() {
+        return [
+          {
+            id: "ex-fail-1",
+            workflowId: "wf-1",
+            workflowName: "Alert Relay",
+            status: "error" as const,
+            startedAt: "2026-11-16T10:00:00Z",
+            errorMessage: "Timeout",
+          },
+          {
+            id: "ex-fail-2",
+            workflowId: "wf-1",
+            workflowName: "Alert Relay",
+            status: "error" as const,
+            startedAt: "2026-11-16T11:00:00Z",
+            errorMessage: "502 Bad Gateway",
+          },
+        ];
+      },
+    };
+
+    const repo1 = new SqliteRepository(dbPath);
+    let repo1Closed = false;
+    try {
+      const app1 = buildApp({ authEnabled: false, repository: repo1, n8nClient: mockN8n });
+      const reviewRes = await app1.inject({
+        method: "POST",
+        url: "/api/n8n/executions/ex-fail-1/review",
+        payload: { notes: "Investigated timeout" },
+      });
+      expect(reviewRes.statusCode).toBe(200);
+
+      repo1.close();
+      repo1Closed = true;
+
+      const repo2 = new SqliteRepository(dbPath);
+      let repo2Closed = false;
+      try {
+        const app2 = buildApp({ authEnabled: false, repository: repo2, n8nClient: mockN8n });
+        const listRes2 = await app2.inject({ method: "GET", url: "/api/n8n/executions" });
+        expect(listRes2.statusCode).toBe(200);
+        const body2 = listRes2.json();
+        expect(body2.unreviewedFailures).toBe(1);
+        expect(body2.executions.find((e: { id: string }) => e.id === "ex-fail-1")?.review).toMatchObject({
+          executionId: "ex-fail-1",
+          reviewedBy: "admin",
+          notes: "Investigated timeout",
+        });
+        expect(body2.executions.find((e: { id: string }) => e.id === "ex-fail-2")?.review).toBeUndefined();
+
+        const reopenRes = await app2.inject({
+          method: "DELETE",
+          url: "/api/n8n/executions/ex-fail-1/review",
+        });
+        expect(reopenRes.statusCode).toBe(200);
+        expect(reopenRes.json()).toEqual({ executionId: "ex-fail-1", reopened: true });
+
+        repo2.close();
+        repo2Closed = true;
+
+        const repo3 = new SqliteRepository(dbPath);
+        try {
+          const app3 = buildApp({ authEnabled: false, repository: repo3, n8nClient: mockN8n });
+          const listRes3 = await app3.inject({ method: "GET", url: "/api/n8n/executions" });
+          expect(listRes3.statusCode).toBe(200);
+          const body3 = listRes3.json();
+          expect(body3.unreviewedFailures).toBe(2);
+          expect(body3.executions.find((e: { id: string }) => e.id === "ex-fail-1")?.review).toBeUndefined();
+        } finally {
+          repo3.close();
+        }
+      } finally {
+        if (!repo2Closed) {
+          repo2.close();
+        }
+      }
+    } finally {
+      if (!repo1Closed) {
+        repo1.close();
+      }
+    }
+  });
 });
