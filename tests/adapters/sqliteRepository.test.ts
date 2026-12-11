@@ -375,4 +375,143 @@ describe("SqliteRepository", () => {
       }
     }
   });
+
+  it("SqliteRepository deletes a service across restarts, cascades linked health checks, incidents, and monitor links, and preserves audit entries", async () => {
+    const dbPath = createTempDbPath();
+
+    const mockDocker = {
+      async getContainerStatus() {
+        return "running" as const;
+      },
+      async checkHealth() {
+        return { status: "healthy" as const, latencyMs: 12 };
+      },
+      async executeContainerAction() {},
+    };
+
+    const mockUptimeKuma = {
+      async getMonitors() {
+        return [
+          {
+            id: "mon-vw",
+            name: "Vaultwarden HTTPS",
+            status: "up" as const,
+            uptimePercent: 99.9,
+            latencyMs: 25,
+            heartbeats: [],
+          },
+        ];
+      },
+    };
+
+    const repo1 = new SqliteRepository(dbPath);
+    let repo1Closed = false;
+    try {
+      const app1 = buildApp({
+        authEnabled: false,
+        repository: repo1,
+        dockerClient: mockDocker,
+        uptimeKumaClient: mockUptimeKuma,
+      });
+
+      const srvRes = await app1.inject({
+        method: "POST",
+        url: "/api/services",
+        payload: {
+          name: "vaultwarden",
+          externalId: "vw-ctr",
+          integration: "docker",
+          allowedActions: ["restart"],
+        },
+      });
+      const service = srvRes.json();
+
+      expect(
+        (await app1.inject({ method: "POST", url: `/api/services/${service.id}/health-check` })).statusCode
+      ).toBe(200);
+
+      expect(
+        (
+          await app1.inject({
+            method: "POST",
+            url: "/api/incidents",
+            payload: { serviceId: service.id, title: "Crash", severity: "high" },
+          })
+        ).statusCode
+      ).toBe(201);
+
+      const reqOpRes = await app1.inject({
+        method: "POST",
+        url: "/api/operations/request",
+        payload: { serviceId: service.id, action: "restart" },
+      });
+      const { operation } = reqOpRes.json();
+      expect(
+        (
+          await app1.inject({
+            method: "POST",
+            url: `/api/operations/${operation.id}/confirm`,
+            payload: { confirmationToken: operation.confirmationToken },
+          })
+        ).statusCode
+      ).toBe(200);
+
+      expect(
+        (
+          await app1.inject({
+            method: "POST",
+            url: "/api/uptime-kuma/monitors/mon-vw/link",
+            payload: { serviceId: service.id },
+          })
+        ).statusCode
+      ).toBe(200);
+
+      const delRes = await app1.inject({
+        method: "DELETE",
+        url: `/api/services/${service.id}`,
+      });
+      expect(delRes.statusCode).toBe(200);
+      expect(delRes.json()).toEqual({ deleted: true, id: service.id });
+
+      repo1.close();
+      repo1Closed = true;
+
+      const repo2 = new SqliteRepository(dbPath);
+      try {
+        const app2 = buildApp({
+          authEnabled: false,
+          repository: repo2,
+          dockerClient: mockDocker,
+          uptimeKumaClient: mockUptimeKuma,
+        });
+
+        const listRes = await app2.inject({ method: "GET", url: "/api/services" });
+        expect(listRes.json().services).toEqual([]);
+
+        expect(repo2.getHealthChecks(service.id)).toEqual([]);
+
+        const incidentsRes = await app2.inject({
+          method: "GET",
+          url: `/api/incidents?serviceId=${service.id}`,
+        });
+        expect(incidentsRes.json()).toEqual([]);
+
+        const monitorsRes = await app2.inject({ method: "GET", url: "/api/uptime-kuma/monitors" });
+        expect(monitorsRes.json().monitors[0].serviceId).toBeUndefined();
+
+        const auditRes = await app2.inject({
+          method: "GET",
+          url: `/api/audit?serviceId=${service.id}`,
+        });
+        expect(auditRes.json()).toHaveLength(1);
+        expect(auditRes.json()[0].outcome).toBe("success");
+      } finally {
+        repo2.close();
+      }
+    } finally {
+      if (!repo1Closed) {
+        repo1.close();
+      }
+    }
+  });
 });

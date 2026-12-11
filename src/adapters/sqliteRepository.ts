@@ -289,6 +289,10 @@ export class SqliteRepository implements ControlCenterRepository {
       );
   }
 
+  deleteService(id: string): void {
+    this.db.prepare("DELETE FROM services WHERE id = ?").run(id);
+  }
+
   addHealthCheck(check: HealthCheckResult): void {
     this.db
       .prepare(

@@ -167,18 +167,25 @@ export class ServiceManager {
   }
 
   async delete(id: string): Promise<Service | null> {
-    const idx = this.services.findIndex((s) => s.id === id);
-    if (idx === -1) {
+    const existing = this.getServiceRecord(id);
+    if (!existing) {
       return null;
     }
 
-    const [removed] = this.services.splice(idx, 1);
-    this.healthChecks.delete(id);
+    if (this.repository) {
+      this.repository.deleteService(id);
+    } else {
+      const idx = this.services.findIndex((s) => s.id === id);
+      if (idx !== -1) {
+        this.services.splice(idx, 1);
+      }
+      this.healthChecks.delete(id);
+    }
     this.eventBus?.publish("service.deleted", {
-      serviceId: removed.id,
-      name: removed.name,
+      serviceId: existing.id,
+      name: existing.name,
     });
-    return removed;
+    return existing;
   }
 
   async list(): Promise<ServicesListResult> {

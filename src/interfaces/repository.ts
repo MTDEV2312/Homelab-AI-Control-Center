@@ -8,6 +8,7 @@ export interface ControlCenterRepository {
   getServiceById(id: string): Service | null;
   saveService(service: Service): void;
   updateService(service: Service): void;
+  deleteService(id: string): void;
 
   addHealthCheck(check: HealthCheckResult): void;
   getHealthChecks(serviceId: string, limit?: number): HealthCheckResult[];
