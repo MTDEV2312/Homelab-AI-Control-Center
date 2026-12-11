@@ -829,4 +829,94 @@ describe("Authentication, RBAC, CSRF, and MCP API Tokens", () => {
       await app.close();
     }
   });
+
+  it("POST/DELETE /api/n8n/executions/:id/review allows operator and admin and denies viewer and API tokens with 403", async () => {
+    const app = buildApp();
+    try {
+      const { adminCookie, operatorCookie, viewerCookie } = await setupAndCreateRoles(app);
+
+      const tokenRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/tokens",
+        headers: { cookie: adminCookie },
+        payload: { name: "agent-propose", scope: "agent:propose" },
+      });
+      expect(tokenRes.statusCode).toBe(201);
+      const { plaintextToken } = tokenRes.json();
+
+      const viewerPost = await app.inject({
+        method: "POST",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { cookie: viewerCookie },
+        payload: { notes: "viewer try" },
+      });
+      expect(viewerPost.statusCode).toBe(403);
+
+      const viewerDel = await app.inject({
+        method: "DELETE",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { cookie: viewerCookie },
+      });
+      expect(viewerDel.statusCode).toBe(403);
+
+      const tokenPost = await app.inject({
+        method: "POST",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { authorization: `Bearer ${plaintextToken}` },
+        payload: { notes: "token try" },
+      });
+      expect(tokenPost.statusCode).toBe(403);
+
+      const tokenDel = await app.inject({
+        method: "DELETE",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { authorization: `Bearer ${plaintextToken}` },
+      });
+      expect(tokenDel.statusCode).toBe(403);
+
+      const operatorPost = await app.inject({
+        method: "POST",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { cookie: operatorCookie },
+        payload: { notes: "Checked by operator" },
+      });
+      expect(operatorPost.statusCode).toBe(200);
+      expect(operatorPost.json().review).toMatchObject({
+        executionId: "ex-9",
+        reviewedBy: "bob",
+        notes: "Checked by operator",
+      });
+
+      const operatorDel = await app.inject({
+        method: "DELETE",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { cookie: operatorCookie },
+      });
+      expect(operatorDel.statusCode).toBe(200);
+      expect(operatorDel.json()).toEqual({ executionId: "ex-9", reopened: true });
+
+      const adminPost = await app.inject({
+        method: "POST",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { cookie: adminCookie },
+        payload: { notes: "Checked by admin" },
+      });
+      expect(adminPost.statusCode).toBe(200);
+      expect(adminPost.json().review).toMatchObject({
+        executionId: "ex-9",
+        reviewedBy: "alice",
+        notes: "Checked by admin",
+      });
+
+      const adminDel = await app.inject({
+        method: "DELETE",
+        url: "/api/n8n/executions/ex-9/review",
+        headers: { cookie: adminCookie },
+      });
+      expect(adminDel.statusCode).toBe(200);
+      expect(adminDel.json()).toEqual({ executionId: "ex-9", reopened: true });
+    } finally {
+      await app.close();
+    }
+  });
 });

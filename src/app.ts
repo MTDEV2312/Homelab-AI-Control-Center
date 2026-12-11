@@ -128,7 +128,9 @@ function authorizeRoute(
     (method === "POST" && /^\/api\/services\/[^/]+\/health-check$/.test(pathname)) ||
     (method === "POST" && pathname === "/api/incidents") ||
     (method === "PATCH" && pathname.startsWith("/api/incidents/")) ||
-    (method === "POST" && /^\/api\/uptime-kuma\/monitors\/[^/]+\/link$/.test(pathname))
+    (method === "POST" && /^\/api\/uptime-kuma\/monitors\/[^/]+\/link$/.test(pathname)) ||
+    ((method === "POST" || method === "DELETE") &&
+      /^\/api\/n8n\/executions\/[^/]+\/review$/.test(pathname))
   ) {
     return isOperatorOrAdmin(principal) ? null : "Operator or admin role required";
   }
