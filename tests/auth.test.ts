@@ -773,4 +773,60 @@ describe("Authentication, RBAC, CSRF, and MCP API Tokens", () => {
       await app.close();
     }
   });
+
+  it("DELETE /api/services/:id requires admin role and denies viewer, operator, and API token callers with 403", async () => {
+    const app = buildApp();
+    try {
+      const { adminCookie, operatorCookie, viewerCookie } = await setupAndCreateRoles(app);
+
+      const tokenRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/tokens",
+        headers: { cookie: adminCookie },
+        payload: { name: "agent-propose", scope: "agent:propose" },
+      });
+      expect(tokenRes.statusCode).toBe(201);
+      const { plaintextToken } = tokenRes.json();
+
+      const regRes = await app.inject({
+        method: "POST",
+        url: "/api/services",
+        headers: { cookie: adminCookie },
+        payload: { name: "bazarr", externalId: "bazarr-ctr", integration: "docker" },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const serviceId = regRes.json().id;
+
+      const viewerDel = await app.inject({
+        method: "DELETE",
+        url: `/api/services/${serviceId}`,
+        headers: { cookie: viewerCookie },
+      });
+      expect(viewerDel.statusCode).toBe(403);
+
+      const operatorDel = await app.inject({
+        method: "DELETE",
+        url: `/api/services/${serviceId}`,
+        headers: { cookie: operatorCookie },
+      });
+      expect(operatorDel.statusCode).toBe(403);
+
+      const tokenDel = await app.inject({
+        method: "DELETE",
+        url: `/api/services/${serviceId}`,
+        headers: { authorization: `Bearer ${plaintextToken}` },
+      });
+      expect(tokenDel.statusCode).toBe(403);
+
+      const adminDel = await app.inject({
+        method: "DELETE",
+        url: `/api/services/${serviceId}`,
+        headers: { cookie: adminCookie },
+      });
+      expect(adminDel.statusCode).toBe(200);
+      expect(adminDel.json()).toEqual({ deleted: true, id: serviceId });
+    } finally {
+      await app.close();
+    }
+  });
 });

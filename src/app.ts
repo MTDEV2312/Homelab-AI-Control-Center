@@ -120,7 +120,7 @@ function authorizeRoute(
   }
   if (
     (method === "POST" && pathname === "/api/services") ||
-    (method === "PATCH" && /^\/api\/services\/[^/]+$/.test(pathname))
+    ((method === "PATCH" || method === "DELETE") && /^\/api\/services\/[^/]+$/.test(pathname))
   ) {
     return isAdmin(principal) ? null : "Admin role required";
   }
