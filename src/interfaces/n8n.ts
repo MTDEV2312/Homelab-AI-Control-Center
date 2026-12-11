@@ -10,6 +10,13 @@ export interface N8nWorkflow {
   updatedAt?: string;
 }
 
+export interface N8nExecutionReview {
+  executionId: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  notes?: string;
+}
+
 export interface N8nExecution {
   id: string;
   workflowId: string;
@@ -18,6 +25,7 @@ export interface N8nExecution {
   startedAt: string;
   stoppedAt?: string;
   errorMessage?: string;
+  review?: N8nExecutionReview;
 }
 
 export interface N8nFailedExecutionFilter {
@@ -27,11 +35,13 @@ export interface N8nFailedExecutionFilter {
 
 export interface N8nExecutionFilter extends N8nFailedExecutionFilter {
   status?: N8nExecutionStatus;
+  unreviewedOnly?: boolean;
 }
 
 export interface N8nExecutionsResult {
   integrationStatus: IntegrationHealth;
   executions: N8nExecution[];
+  unreviewedFailures?: number;
 }
 
 export interface N8nClient {

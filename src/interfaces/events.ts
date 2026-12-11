@@ -9,7 +9,8 @@ export type ControlCenterEventType =
   | "audit.recorded"
   | "incident.created"
   | "incident.updated"
-  | "monitor.linked";
+  | "monitor.linked"
+  | "n8n.execution.reviewed";
 
 export interface ControlCenterEvent {
   id: string;

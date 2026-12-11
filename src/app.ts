@@ -245,7 +245,7 @@ export function buildApp(options: AppOptions = {}) {
     });
   serviceManager.setUptimeKumaService(uptimeKumaService);
   const n8nService =
-    options.n8nService ?? new N8nService({ client: options.n8nClient });
+    options.n8nService ?? new N8nService({ client: options.n8nClient, eventBus });
   serviceManager.setN8nService(n8nService);
   const mcpService =
     options.mcpService ??

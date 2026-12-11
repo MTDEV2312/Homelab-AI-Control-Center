@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { buildApp } from "../src/app.ts";
+import { buildApp, EventBus } from "../src/app.ts";
 import type { N8nClient } from "../src/interfaces/n8n.ts";
+import type { ControlCenterEvent } from "../src/interfaces/events.ts";
 
 describe("GET /api/n8n/workflows", () => {
   it("returns workflows with active status, last execution status, and summary counts", async () => {
@@ -362,5 +363,145 @@ describe("GET /api/n8n/executions", () => {
       integrationStatus: "unavailable",
       executions: [],
     });
+  });
+});
+
+describe("n8n failed execution reviews", () => {
+  it("POST/DELETE /api/n8n/executions/:id/review marks and reopens failed executions with review metadata, updates unreviewedFailures, supports unreviewedOnly=true, and publishes n8n.execution.reviewed SSE", async () => {
+    const mockN8nClient: N8nClient = {
+      async getWorkflows() {
+        return [];
+      },
+      async getExecutions() {
+        return [
+          {
+            id: "ex-1",
+            workflowId: "wf-1",
+            workflowName: "Nightly Backup",
+            status: "success",
+            startedAt: "2026-11-16T10:00:00Z",
+          },
+          {
+            id: "ex-2",
+            workflowId: "wf-2",
+            workflowName: "Alert Relay",
+            status: "error",
+            startedAt: "2026-11-16T12:00:00Z",
+            errorMessage: "Timeout",
+          },
+          {
+            id: "ex-3",
+            workflowId: "wf-2",
+            workflowName: "Alert Relay",
+            status: "error",
+            startedAt: "2026-11-16T14:00:00Z",
+            errorMessage: "502 Bad Gateway",
+          },
+        ];
+      },
+    };
+
+    const eventBus = new EventBus();
+    const events: ControlCenterEvent[] = [];
+    eventBus.subscribe((event) => {
+      events.push(event);
+    });
+
+    const app = buildApp({ authEnabled: false, n8nClient: mockN8nClient, eventBus });
+
+    // 1. Initial executions report 2 unreviewed failures
+    const initialRes = await app.inject({ method: "GET", url: "/api/n8n/executions" });
+    expect(initialRes.statusCode).toBe(200);
+    const initialBody = initialRes.json();
+    expect(initialBody.unreviewedFailures).toBe(2);
+    expect(initialBody.executions.find((e: { id: string }) => e.id === "ex-2")?.review).toBeUndefined();
+    expect(initialBody.executions.find((e: { id: string }) => e.id === "ex-3")?.review).toBeUndefined();
+
+    // 2. Initial unreviewedOnly=true returns both failed executions newest-first
+    const initialUnreviewedRes = await app.inject({
+      method: "GET",
+      url: "/api/n8n/executions?unreviewedOnly=true",
+    });
+    expect(initialUnreviewedRes.statusCode).toBe(200);
+    expect(initialUnreviewedRes.json().executions.map((e: { id: string }) => e.id)).toEqual([
+      "ex-3",
+      "ex-2",
+    ]);
+
+    // 3. Mark ex-2 as reviewed with optional note
+    const reviewRes = await app.inject({
+      method: "POST",
+      url: "/api/n8n/executions/ex-2/review",
+      payload: { notes: "Rotated webhook token" },
+    });
+    expect(reviewRes.statusCode).toBe(200);
+    const reviewBody = reviewRes.json();
+    expect(reviewBody.review).toMatchObject({
+      executionId: "ex-2",
+      reviewedBy: "admin",
+      notes: "Rotated webhook token",
+    });
+    expect(typeof reviewBody.review.reviewedAt).toBe("string");
+    expect(Number.isNaN(Date.parse(reviewBody.review.reviewedAt))).toBe(false);
+
+    // 4. Published SSE event
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "n8n.execution.reviewed",
+        data: { executionId: "ex-2", reviewed: true, reviewedBy: "admin" },
+      })
+    );
+
+    // 5. Subsequent GET shows decremented unreviewedFailures and attached review metadata
+    const afterReviewRes = await app.inject({ method: "GET", url: "/api/n8n/executions" });
+    expect(afterReviewRes.statusCode).toBe(200);
+    const afterReviewBody = afterReviewRes.json();
+    expect(afterReviewBody.unreviewedFailures).toBe(1);
+    expect(afterReviewBody.executions.find((e: { id: string }) => e.id === "ex-2")?.review).toMatchObject({
+      executionId: "ex-2",
+      reviewedBy: "admin",
+      notes: "Rotated webhook token",
+    });
+    expect(afterReviewBody.executions.find((e: { id: string }) => e.id === "ex-3")?.review).toBeUndefined();
+
+    // 6. unreviewedOnly=true now returns only ex-3
+    const afterUnreviewedRes = await app.inject({
+      method: "GET",
+      url: "/api/n8n/executions?unreviewedOnly=true",
+    });
+    expect(afterUnreviewedRes.statusCode).toBe(200);
+    expect(afterUnreviewedRes.json().executions.map((e: { id: string }) => e.id)).toEqual(["ex-3"]);
+
+    // 7. Reopen ex-2 via DELETE
+    const reopenRes = await app.inject({
+      method: "DELETE",
+      url: "/api/n8n/executions/ex-2/review",
+    });
+    expect(reopenRes.statusCode).toBe(200);
+    expect(reopenRes.json()).toEqual({ executionId: "ex-2", reopened: true });
+
+    // 8. Published reopen SSE event
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "n8n.execution.reviewed",
+        data: { executionId: "ex-2", reviewed: false },
+      })
+    );
+
+    // 9. unreviewedFailures returns to 2 and ex-2 reappears in unreviewedOnly=true
+    const afterReopenRes = await app.inject({ method: "GET", url: "/api/n8n/executions" });
+    expect(afterReopenRes.statusCode).toBe(200);
+    expect(afterReopenRes.json().unreviewedFailures).toBe(2);
+    expect(afterReopenRes.json().executions.find((e: { id: string }) => e.id === "ex-2")?.review).toBeUndefined();
+
+    const reopenedUnreviewedRes = await app.inject({
+      method: "GET",
+      url: "/api/n8n/executions?unreviewedOnly=true",
+    });
+    expect(reopenedUnreviewedRes.statusCode).toBe(200);
+    expect(reopenedUnreviewedRes.json().executions.map((e: { id: string }) => e.id)).toEqual([
+      "ex-3",
+      "ex-2",
+    ]);
   });
 });
