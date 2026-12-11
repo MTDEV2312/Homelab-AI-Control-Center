@@ -145,4 +145,113 @@ describe("N8nWorkflows component", () => {
     });
     expect(emptyWrapper.find(".executions-section .empty-state").exists()).toBe(true);
   });
+
+  it("renders unreviewed failures count, review metadata, unreviewedOnly filter, operator/admin Mark Reviewed and Reopen actions, and hides actions for viewer", async () => {
+    const workflows: N8nWorkflow[] = [
+      { id: "wf-1", name: "Alert Relay", active: true, lastExecutionStatus: "error" },
+    ];
+
+    const executions: N8nExecution[] = [
+      {
+        id: "ex-ok",
+        workflowId: "wf-1",
+        workflowName: "Alert Relay",
+        status: "success",
+        startedAt: "2026-11-16T10:00:00Z",
+      },
+      {
+        id: "ex-unreviewed",
+        workflowId: "wf-1",
+        workflowName: "Alert Relay",
+        status: "error",
+        startedAt: "2026-11-16T12:00:00Z",
+        errorMessage: "Timeout",
+      },
+      {
+        id: "ex-reviewed",
+        workflowId: "wf-1",
+        workflowName: "Alert Relay",
+        status: "error",
+        startedAt: "2026-11-16T11:00:00Z",
+        errorMessage: "502",
+        review: {
+          executionId: "ex-reviewed",
+          reviewedBy: "alice",
+          reviewedAt: "2026-11-16T15:00:00Z",
+          notes: "False alarm",
+        },
+      },
+    ];
+
+    const opWrapper = mount(N8nWorkflows, {
+      props: {
+        summary: { total: 1, active: 1, failedExecutions: 2 },
+        workflows,
+        executions,
+        unreviewedFailures: 1,
+        userRole: "operator",
+      },
+    });
+
+    expect(opWrapper.find('[data-summary="unreviewedFailures"]').text()).toContain(
+      "Unreviewed Failures: 1"
+    );
+
+    const okItem = opWrapper.find('[data-execution-id="ex-ok"]');
+    expect(okItem.find(".execution-review").exists()).toBe(false);
+
+    const reviewedItem = opWrapper.find('[data-execution-id="ex-reviewed"]');
+    expect(reviewedItem.find(".execution-review").exists()).toBe(true);
+    expect(reviewedItem.text()).toContain("Reviewed");
+    expect(reviewedItem.text()).toContain("alice");
+    expect(reviewedItem.text()).toContain("2026-11-16T15:00:00Z");
+    expect(reviewedItem.text()).toContain("False alarm");
+
+    const reopenBtn = reviewedItem.find('[data-action="reopen-execution"]');
+    expect(reopenBtn.exists()).toBe(true);
+    await reopenBtn.trigger("click");
+    expect(opWrapper.emitted("reopenExecution")?.[0]).toEqual(["ex-reviewed"]);
+
+    const unreviewedItem = opWrapper.find('[data-execution-id="ex-unreviewed"]');
+    expect(unreviewedItem.text()).toContain("Unreviewed");
+    const startReviewBtn = unreviewedItem.find('[data-action="start-review-execution"]');
+    expect(startReviewBtn.exists()).toBe(true);
+    await startReviewBtn.trigger("click");
+
+    const reviewForm = unreviewedItem.find('[data-form="review-execution"]');
+    expect(reviewForm.exists()).toBe(true);
+    await reviewForm.find('[data-field="reviewNote"]').setValue("Rotated webhook token");
+    await reviewForm.trigger("submit");
+
+    expect(opWrapper.emitted("reviewExecution")?.[0]).toEqual([
+      "ex-unreviewed",
+      "Rotated webhook token",
+    ]);
+    expect(unreviewedItem.find('[data-form="review-execution"]').exists()).toBe(false);
+
+    const unreviewedFilter = opWrapper.find('input[data-field="unreviewedOnly"]');
+    expect(unreviewedFilter.exists()).toBe(true);
+    await unreviewedFilter.setValue(true);
+    expect(opWrapper.emitted("filterExecutions")?.[0]).toEqual([{ unreviewedOnly: true }]);
+
+    const viewerWrapper = mount(N8nWorkflows, {
+      props: {
+        summary: { total: 1, active: 1, failedExecutions: 2 },
+        workflows,
+        executions,
+        unreviewedFailures: 1,
+        userRole: "viewer",
+      },
+    });
+
+    expect(viewerWrapper.find('[data-summary="unreviewedFailures"]').text()).toContain(
+      "Unreviewed Failures: 1"
+    );
+    expect(viewerWrapper.text()).toContain("Reviewed");
+    expect(viewerWrapper.text()).toContain("alice");
+    expect(viewerWrapper.text()).toContain("False alarm");
+    expect(viewerWrapper.find('[data-action="start-review-execution"]').exists()).toBe(false);
+    expect(viewerWrapper.find('[data-action="reopen-execution"]').exists()).toBe(false);
+    expect(viewerWrapper.find('[data-form="review-execution"]').exists()).toBe(false);
+  });
 });
