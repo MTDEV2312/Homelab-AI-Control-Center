@@ -370,7 +370,9 @@
       <N8nWorkflows
         :summary="n8nSummary"
         :workflows="n8nWorkflows"
+        :executions="n8nExecutions"
         :failed-executions="n8nFailedExecutions"
+        @filter-executions="(f) => emit('filterExecutions', f)"
         @filter-failed-executions="(f) => emit('filterFailedExecutions', f)"
       />
     </div>
@@ -392,7 +394,12 @@ import type { DiagnosticResponse } from "../interfaces/assistant.ts";
 import type { OperationAction, PendingOperation, AuditEntry } from "../interfaces/operation.ts";
 import type { Incident, CreateIncidentInput, UpdateIncidentInput } from "../interfaces/incident.ts";
 import type { UptimeKumaMonitor } from "../interfaces/uptimeKuma.ts";
-import type { N8nWorkflow, N8nExecution, N8nFailedExecutionFilter } from "../interfaces/n8n.ts";
+import type {
+  N8nWorkflow,
+  N8nExecution,
+  N8nExecutionFilter,
+  N8nFailedExecutionFilter,
+} from "../interfaces/n8n.ts";
 import type { McpServerStatus } from "../interfaces/mcp.ts";
 import type { PublicUser } from "../interfaces/auth.ts";
 
@@ -452,6 +459,7 @@ const props = withDefaults(
     uptimeKumaMonitors?: UptimeKumaMonitor[];
     n8nSummary?: { total: number; active: number; failedExecutions: number };
     n8nWorkflows?: N8nWorkflow[];
+    n8nExecutions?: N8nExecution[];
     n8nFailedExecutions?: N8nExecution[];
     currentUser?: PublicUser | null;
   }>(),
@@ -476,6 +484,7 @@ const props = withDefaults(
     uptimeKumaMonitors: () => [],
     n8nSummary: () => ({ total: 0, active: 0, failedExecutions: 0 }),
     n8nWorkflows: () => [],
+    n8nExecutions: undefined,
     n8nFailedExecutions: () => [],
     currentUser: null,
   }
@@ -496,6 +505,7 @@ const emit = defineEmits<{
   (e: "createIncident", input: CreateIncidentInput): void;
   (e: "updateIncident", id: string, input: UpdateIncidentInput): void;
   (e: "linkMonitor", monitorId: string, serviceId: string): void;
+  (e: "filterExecutions", filter: N8nExecutionFilter): void;
   (e: "filterFailedExecutions", filter: N8nFailedExecutionFilter): void;
   (e: "logout"): void;
   (e: "openAccessControl"): void;

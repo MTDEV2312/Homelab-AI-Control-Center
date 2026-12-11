@@ -51,6 +51,7 @@
         :uptime-kuma-monitors="uptimeKumaMonitors"
         :n8n-summary="n8nSummary"
         :n8n-workflows="n8nWorkflows"
+        :n8n-executions="n8nExecutions"
         :n8n-failed-executions="n8nFailedExecutions"
         :current-user="currentUser"
         @register-service="handleRegister"
@@ -67,6 +68,7 @@
         @create-incident="handleCreateIncident"
         @update-incident="handleUpdateIncident"
         @link-monitor="handleLinkMonitor"
+        @filter-executions="handleFilterExecutions"
         @filter-failed-executions="handleFilterFailedExecutions"
         @logout="handleLogout"
         @open-access-control="handleOpenAccessControl"
@@ -91,7 +93,12 @@ import type { DiagnosticResponse } from "./interfaces/assistant.ts";
 import type { OperationAction, PendingOperation, AuditEntry } from "./interfaces/operation.ts";
 import type { Incident, CreateIncidentInput, UpdateIncidentInput } from "./interfaces/incident.ts";
 import type { UptimeKumaMonitor } from "./interfaces/uptimeKuma.ts";
-import type { N8nWorkflow, N8nExecution, N8nFailedExecutionFilter } from "./interfaces/n8n.ts";
+import type {
+  N8nWorkflow,
+  N8nExecution,
+  N8nExecutionFilter,
+  N8nFailedExecutionFilter,
+} from "./interfaces/n8n.ts";
 import type { McpServerStatus } from "./interfaces/mcp.ts";
 import type {
   ApiTokenScope,
@@ -157,6 +164,7 @@ const n8nSummary = ref<{ total: number; active: number; failedExecutions: number
   failedExecutions: 0,
 });
 const n8nWorkflows = ref<N8nWorkflow[]>([]);
+const n8nExecutions = ref<N8nExecution[]>([]);
 const n8nFailedExecutions = ref<N8nExecution[]>([]);
 
 async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -393,7 +401,7 @@ async function fetchN8nData() {
   try {
     const [wfRes, execRes] = await Promise.all([
       apiFetch("/api/n8n/workflows"),
-      apiFetch("/api/n8n/executions/failed"),
+      apiFetch("/api/n8n/executions"),
     ]);
     if (wfRes.ok) {
       const wfPayload = await wfRes.json();
@@ -402,10 +410,29 @@ async function fetchN8nData() {
     }
     if (execRes.ok) {
       const execPayload = await execRes.json();
-      n8nFailedExecutions.value = execPayload.executions || [];
+      n8nExecutions.value = execPayload.executions || [];
+      n8nFailedExecutions.value = n8nExecutions.value.filter((e) => e.status === "error");
     }
   } catch (error) {
     console.error("Failed to fetch n8n data", error);
+  }
+}
+
+async function handleFilterExecutions(filter: N8nExecutionFilter) {
+  try {
+    const params = new URLSearchParams();
+    if (filter.workflowId) params.append("workflowId", filter.workflowId);
+    if (filter.status) params.append("status", filter.status);
+    if (filter.since) params.append("since", filter.since);
+
+    const query = params.toString();
+    const res = await apiFetch(`/api/n8n/executions${query ? `?${query}` : ""}`);
+    if (res.ok) {
+      const payload = await res.json();
+      n8nExecutions.value = payload.executions || [];
+    }
+  } catch (error) {
+    console.error("Failed to filter n8n executions", error);
   }
 }
 

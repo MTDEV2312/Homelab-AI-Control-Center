@@ -518,4 +518,120 @@ describe("App live log streaming & stopped container stability", () => {
     expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
     expect(wrapper.findAll(".service-item")).toHaveLength(0);
   });
+
+  it("loads full n8n execution history in App and queries GET /api/n8n/executions when workflow or status filters change", async () => {
+    const executionRequests: string[] = [];
+    const allExecutions = [
+      {
+        id: "ex-1",
+        workflowId: "wf-1",
+        workflowName: "Nightly Backup",
+        status: "success" as const,
+        startedAt: "2026-11-16T10:00:00Z",
+        stoppedAt: "2026-11-16T10:00:05Z",
+      },
+      {
+        id: "ex-2",
+        workflowId: "wf-2",
+        workflowName: "Webhook Relay",
+        status: "error" as const,
+        startedAt: "2026-11-16T12:00:00Z",
+        errorMessage: "Timeout",
+      },
+    ];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            initialized: true,
+            authenticated: true,
+            user: {
+              id: "u-admin",
+              username: "admin",
+              role: "admin",
+              disabled: false,
+              createdAt: "2026-12-01T00:00:00Z",
+              updatedAt: "2026-12-01T00:00:00Z",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/services") {
+        return new Response(
+          JSON.stringify({
+            summary: { total: 0, online: 0, unhealthy: 0 },
+            integrationStatus: { docker: "available" },
+            services: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/uptime-kuma/monitors")) {
+        return new Response(JSON.stringify({ integrationStatus: "available", monitors: [] }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith("/api/n8n/workflows")) {
+        return new Response(
+          JSON.stringify({
+            integrationStatus: "available",
+            summary: { total: 2, active: 2, failedExecutions: 1 },
+            workflows: [
+              { id: "wf-1", name: "Nightly Backup", active: true, lastExecutionStatus: "success" },
+              { id: "wf-2", name: "Webhook Relay", active: true, lastExecutionStatus: "error" },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/n8n/executions") && !url.startsWith("/api/n8n/executions/failed")) {
+        executionRequests.push(url);
+        const parsed = new URL(url, "http://localhost");
+        const wfId = parsed.searchParams.get("workflowId");
+        const status = parsed.searchParams.get("status");
+        const filtered = allExecutions.filter(
+          (ex) => (!wfId || ex.workflowId === wfId) && (!status || ex.status === status)
+        );
+        return new Response(
+          JSON.stringify({ integrationStatus: "available", executions: filtered }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/n8n/executions/failed")) {
+        return new Response(JSON.stringify({ executions: [] }), { status: 200 });
+      }
+      if (url === "/api/mcp/status") {
+        return new Response(JSON.stringify({ enabled: true, toolCount: 5 }), { status: 200 });
+      }
+      if (url === "/api/tools") {
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as any;
+
+    const wrapper = mount(App);
+    await flushPromises();
+
+    await wrapper.find('[data-section="n8n"]').trigger("click");
+    await flushPromises();
+
+    expect(executionRequests[0]).toBe("/api/n8n/executions");
+    expect(wrapper.find('[data-execution-id="ex-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-execution-id="ex-2"]').exists()).toBe(true);
+
+    await wrapper.find('select[data-field="statusFilter"]').setValue("error");
+    await flushPromises();
+
+    expect(executionRequests).toContain("/api/n8n/executions?status=error");
+    expect(wrapper.find('[data-execution-id="ex-2"]').exists()).toBe(true);
+    expect(wrapper.find('[data-execution-id="ex-1"]').exists()).toBe(false);
+
+    await wrapper.find('select[data-field="workflowFilter"]').setValue("wf-2");
+    await flushPromises();
+
+    expect(executionRequests).toContain("/api/n8n/executions?workflowId=wf-2&status=error");
+  });
 });
