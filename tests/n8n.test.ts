@@ -343,4 +343,24 @@ describe("GET /api/n8n/executions", () => {
     expect(sinceRes.statusCode).toBe(200);
     expect(sinceRes.json().executions.map((e: { id: string }) => e.id)).toEqual(["ex-4", "ex-3"]);
   });
+
+  it("GET /api/n8n/executions degrades gracefully to unavailable when the n8n client fails", async () => {
+    const failingN8nClient: N8nClient = {
+      async getWorkflows() {
+        throw new Error("n8n unavailable");
+      },
+      async getExecutions() {
+        throw new Error("n8n unavailable");
+      },
+    };
+
+    const app = buildApp({ authEnabled: false, n8nClient: failingN8nClient });
+    const res = await app.inject({ method: "GET", url: "/api/n8n/executions" });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      integrationStatus: "unavailable",
+      executions: [],
+    });
+  });
 });
