@@ -287,7 +287,7 @@
                   </div>
                   <div class="metric-item">
                     <strong>Memory Usage:</strong>
-                    {{ selectedService.metrics.memoryUsedBytes }} / {{ selectedService.metrics.memoryLimitBytes }}
+                    {{ formatMemoryUsage(selectedService.metrics.memoryUsedBytes, selectedService.metrics.memoryLimitBytes) }}
                   </div>
                   <div v-if="selectedService.metrics.uptimeSeconds !== undefined" class="metric-item">
                     <strong>Uptime:</strong> {{ selectedService.metrics.uptimeSeconds }}s
@@ -656,6 +656,23 @@ function closeServiceDetail() {
   confirmingDeleteServiceId.value = null;
   selectedId.value = null;
   emit("deselectService");
+}
+
+const BYTES_PER_GB = 1024 ** 3;
+
+function formatBytesToGb(bytes: number): string {
+  return `${(bytes / BYTES_PER_GB).toFixed(2)} GB`;
+}
+
+function formatMemoryUsage(usedBytes?: number, limitBytes?: number): string {
+  if (typeof usedBytes !== "number" || !Number.isFinite(usedBytes) || usedBytes < 0) {
+    return "N/A";
+  }
+  const used = formatBytesToGb(usedBytes);
+  if (typeof limitBytes === "number" && Number.isFinite(limitBytes) && limitBytes > 0) {
+    return `${used} / ${formatBytesToGb(limitBytes)}`;
+  }
+  return used;
 }
 
 function handleSubmit() {

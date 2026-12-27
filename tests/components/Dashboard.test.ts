@@ -90,9 +90,54 @@ describe("Dashboard component", () => {
     expect(detailPanel.text()).toContain("12.5%");
     expect(detailPanel.text()).toContain("CPU Usage");
     expect(detailPanel.text()).toContain("Memory Usage");
+    expect(detailPanel.text()).toContain("0.50 GB / 2.00 GB");
+    expect(detailPanel.text()).not.toContain("536870912");
+    expect(detailPanel.text()).not.toContain("2147483648");
 
     await detailPanel.find(".close-btn").trigger("click");
     expect(wrapper.find(".service-detail-panel").exists()).toBe(false);
+  });
+
+  it("formats memory usage edge cases in GB", async () => {
+    const cases = [
+      {
+        metrics: { available: true, cpuPercent: 1, memoryUsedBytes: 134217728, memoryLimitBytes: 4294967296 },
+        expected: "0.13 GB / 4.00 GB",
+      },
+      {
+        metrics: { available: true, cpuPercent: 1, memoryUsedBytes: 536870912, memoryLimitBytes: 0 },
+        expected: "0.50 GB",
+        notExpected: "/ 0.00 GB",
+      },
+      {
+        metrics: { available: true, cpuPercent: 1 },
+        expected: "N/A",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const wrapper = mount(Dashboard, {
+        props: {
+          services: [
+            {
+              id: "1",
+              name: "jellyfin",
+              externalId: "jellyfin-c",
+              integration: "docker",
+              status: "running",
+              metrics: testCase.metrics,
+            },
+          ],
+        },
+      });
+
+      await wrapper.find(".service-item").trigger("click");
+      const detailPanel = wrapper.find(".service-detail-panel");
+      expect(detailPanel.text()).toContain(`Memory Usage: ${testCase.expected}`);
+      if (testCase.notExpected) {
+        expect(detailPanel.text()).not.toContain(testCase.notExpected);
+      }
+    }
   });
 
   it("renders WebMCP status badge and tolerates missing browser support", async () => {
