@@ -482,4 +482,147 @@ describe("DockerEngineAdapter", () => {
 
     expect(streamed.map((entry) => entry.level)).toEqual(["info", "warn", "info", "error"]);
   });
+
+  it("decodeDockerLogs classifies Bazarr, Python, Waitress, and timestamped stderr logs by explicit level", () => {
+    const frames = [
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:53.550798988Z 2026-12-22 18:20:53,550 - root                             (a1b2c3d4e5f6) :  INFO (scheduler:78) - Scheduler will use this timezone: UTC\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:55.978430781Z 2026-12-22 18:20:55,977 - waitress                         (a1b2c3d4e5f6) :  INFO (wasyncore:449) - BAZARR is started and waiting for requests on: http://localhost:6767\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:56.000000000Z 2026-12-22 18:20:56,000 - root                             (a1b2c3d4e5f6) :  INFO (series:168) - Finished sync with Error count 0\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:57.000000000Z 2026-12-22 18:20:57,000 - root                             (a1b2c3d4e5f6) :  DEBUG (main:12) - Verbose check\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:58.000000000Z 2026-12-22 18:20:58,000 - root                             (a1b2c3d4e5f6) :  WARNING (signalr_client:130) - Reconnecting to Sonarr\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:59.000000000Z 2026-12-22 18:20:59,000 - root                             (a1b2c3d4e5f6) :  ERROR (subtitles:44) - Provider failed\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:21:00.000000000Z 2026-12-22 18:21:00,000 - root                             (a1b2c3d4e5f6) :  CRITICAL (main:99) - Fatal startup error\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:21:01.000000000Z 2026-12-22 18:20:53,550 - uvicorn.access - INFO - GET /health 200 OK\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:21:02.000000000Z [2026-12-22 18:20:53 +0000] [1] [INFO] Starting gunicorn\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:21:03.000000000Z 2026/12/22 18:20:53 [notice] 1#1: start worker processes\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:21:04.000000000Z 2026-12-22 18:20:53.123 [worker-1] WARN Retrying\n"
+      ),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual([
+      "info",
+      "info",
+      "info",
+      "info",
+      "warn",
+      "error",
+      "error",
+      "info",
+      "info",
+      "info",
+      "warn",
+    ]);
+  });
+
+  it("decodeDockerLogs treats netcat succeeded probes on stderr as info and keeps failures as error", () => {
+    const frames = [
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:55.159695113Z Connection to localhost (loopback) 6767 port [tcp/*] succeeded!\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:55.200000000Z Connection to localhost (loopback) 6767 port [tcp/*] failed: Connection refused\n"
+      ),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual(["info", "error"]);
+  });
+
+  it("decodeDockerLogs does not misclassify unstructured timestamped stderr lines containing lowercase level words", () => {
+    const frames = [
+      frameDockerLog(2, "2026-12-22T23:22:00.000Z 2026-12-22 18:20:53 Failed to fetch info: timeout\n"),
+      frameDockerLog(2, "2026-12-22T23:22:01.000Z 2026-12-22 18:20:53 auth: info missing from token\n"),
+      frameDockerLog(2, "2026-12-22T23:22:02.000Z 2026-12-22 18:20:53 - auth - failed to connect\n"),
+    ];
+
+    const levels = decodeDockerLogs(Buffer.concat(frames)).map((entry) => entry.level);
+    expect(levels).toEqual(["error", "error", "error"]);
+  });
+
+  it("getContainerLogs and streamContainerLogs preserve Bazarr stderr log levels end to end", async () => {
+    const frames = [
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:53.550798988Z 2026-12-22 18:20:53,550 - root                             (a1b2c3d4e5f6) :  INFO (scheduler:78) - Scheduler will use this timezone: UTC\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:55.159695113Z Connection to localhost (loopback) 6767 port [tcp/*] succeeded!\n"
+      ),
+      frameDockerLog(
+        2,
+        "2026-12-22T23:20:59.000000000Z 2026-12-22 18:20:59,000 - root                             (a1b2c3d4e5f6) :  ERROR (subtitles:44) - Provider failed\n"
+      ),
+    ];
+    const bodyBuffer = Buffer.concat(frames);
+
+    const baseUrl = await startMockDockerServer((req, res) => {
+      if (req.url?.startsWith("/containers/bazarr/logs?")) {
+        res.writeHead(200, { "Content-Type": "application/vnd.docker.multiplexed-stream" });
+        res.end(bodyBuffer);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    const adapter = new DockerEngineAdapter({ baseUrl });
+
+    const snapshot = await adapter.getContainerLogs("bazarr");
+    expect(snapshot.map((entry) => entry.level)).toEqual(["info", "info", "error"]);
+
+    const streamed: { level: string }[] = [];
+    let ended = false;
+    const stop = adapter.streamContainerLogs(
+      "bazarr",
+      (entry) => streamed.push(entry),
+      {
+        onEnd: () => {
+          ended = true;
+        },
+      }
+    );
+
+    await new Promise<void>((resolve) => {
+      const check = () => (ended ? resolve() : setTimeout(check, 10));
+      check();
+    });
+    stop();
+
+    expect(streamed.map((entry) => entry.level)).toEqual(["info", "info", "error"]);
+  });
 });

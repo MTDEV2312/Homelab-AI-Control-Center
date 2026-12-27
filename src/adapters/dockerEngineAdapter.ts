@@ -17,9 +17,29 @@ export interface DockerEngineAdapterOptions {
   timeoutMs?: number;
 }
 
+const TIMESTAMP_HEADER_PREFIX =
+  /^\[?\d{4}[-/]\d{2}[-/]\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s?(?:Z|[+-]\d{2}:?\d{2}|UTC))?\]?/;
+
+const DIRECT_TIMESTAMP_LEVEL =
+  /^\s*(?:[-|:]\s*)?(?:\[(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical)\]|(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical))(?=[\s:|-]|$)/i;
+
+const METADATA_BRACKETED_LEVEL =
+  /^\s*(?:[-|:]\s*)?(?:(?:[^\s:|[\]()]+|\([^)]+\)|\[[^\]]+\])(?:\s+(?:\([^)]+\)|\[[^\]]+\]))*\s*(?:[:|-]\s*)?)\[(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical)\](?=[\s:|-]|$)/i;
+
+const METADATA_UPPERCASE_LEVEL =
+  /^\s*(?:[-|:]\s*)?(?:(?:[^\s:|[\]()]+(?:\s*(?:\([^)]+\)|\[[^\]]+\]))*\s*[:|-]\s*)|(?:\([^)]+\)|\[[^\]]+\])(?:\s+(?:\([^)]+\)|\[[^\]]+\]))*\s+(?:[:|-]\s*)?)(DEBUG|TRACE|INFO|NOTICE|WARN|WARNING|ERROR|ERR|FATAL|PANIC|CRIT|CRITICAL)(?=[\s:|-]|$)/;
+
+const BENIGN_STDERR_LINE =
+  /^Connection to \S+(?:\s+\([^)]+\))?\s+\d+\s+port\s+\[(?:tcp|udp)\/[^\]]+\]\s+succeeded!$/i;
+
 function normalizeStructuredLevel(raw: string): LogLevel {
   const normalized = raw.toLowerCase();
-  if (normalized === "debug" || normalized === "trace" || normalized === "info") {
+  if (
+    normalized === "debug" ||
+    normalized === "trace" ||
+    normalized === "info" ||
+    normalized === "notice"
+  ) {
     return "info";
   }
   if (normalized === "warn" || normalized === "warning") {
@@ -28,9 +48,35 @@ function normalizeStructuredLevel(raw: string): LogLevel {
   return "error";
 }
 
+function extractTimestampedHeaderLevel(message: string): LogLevel | null {
+  const tsMatch = TIMESTAMP_HEADER_PREFIX.exec(message);
+  if (!tsMatch) {
+    return null;
+  }
+
+  const rest = message.slice(tsMatch[0].length);
+
+  const directMatch = DIRECT_TIMESTAMP_LEVEL.exec(rest);
+  if (directMatch) {
+    return normalizeStructuredLevel(directMatch[1] ?? directMatch[2]);
+  }
+
+  const bracketedMatch = METADATA_BRACKETED_LEVEL.exec(rest);
+  if (bracketedMatch) {
+    return normalizeStructuredLevel(bracketedMatch[1]);
+  }
+
+  const uppercaseMatch = METADATA_UPPERCASE_LEVEL.exec(rest);
+  if (uppercaseMatch) {
+    return normalizeStructuredLevel(uppercaseMatch[1]);
+  }
+
+  return null;
+}
+
 function inferLogLevel(streamType: 1 | 2, message: string): LogLevel {
   const logfmtMatch =
-    /(?:^|[\s,])level\s*=\s*(?:"(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)"|(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)(?=\s|$|,))/i.exec(
+    /(?:^|[\s,])level\s*=\s*(?:"(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical)"|(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical)(?=\s|$|,))/i.exec(
       message
     );
   if (logfmtMatch) {
@@ -38,7 +84,7 @@ function inferLogLevel(streamType: 1 | 2, message: string): LogLevel {
   }
 
   const jsonMatch =
-    /"level"\s*:\s*"(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)"/i.exec(
+    /"level"\s*:\s*"(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical)"/i.exec(
       message
     );
   if (jsonMatch) {
@@ -46,11 +92,20 @@ function inferLogLevel(streamType: 1 | 2, message: string): LogLevel {
   }
 
   const prefixMatch =
-    /^\[?(debug|trace|info|warn|warning|error|err|fatal|panic|crit|critical)\]?[\s:|-]/i.exec(
+    /^\[?(debug|trace|info|notice|warn|warning|error|err|fatal|panic|crit|critical)\]?[\s:|-]/i.exec(
       message
     );
   if (prefixMatch) {
     return normalizeStructuredLevel(prefixMatch[1]);
+  }
+
+  const timestampedLevel = extractTimestampedHeaderLevel(message);
+  if (timestampedLevel) {
+    return timestampedLevel;
+  }
+
+  if (streamType === 2 && BENIGN_STDERR_LINE.test(message)) {
+    return "info";
   }
 
   if (streamType === 2 || /\b(error|fatal|exception)\b/i.test(message)) {
